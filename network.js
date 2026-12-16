@@ -1,7 +1,7 @@
 import { PEER_PREFIX } from './constants.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const CONNECT_TIMEOUT_MS = 15000;
+const CONNECT_TIMEOUT_MS = 20000;
 
 function generateRoomCode() {
   let s = '';
