@@ -1,0 +1,508 @@
+import * as THREE from 'three';
+import { PLAYER_CFG, WEAPONS } from './constants.js';
+import {
+  moveWithCollisions,
+  canStandUp,
+  snapToCardinalNormal,
+  getWorldNormal,
+} from './physics.js';
+import { buildToyGunMesh } from './weapons.js';
+import { sound } from './audio.js';
+
+const _ray = new THREE.Raycaster();
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+
+/**
+ * 任意重力（床・天井・4方壁）対応の一人称プレイヤーコントローラー
+ * - クォータニオン（slerp）による滑らかなアップベクトル＆カメラ姿勢回転
+ * - 4種トイガン切替（1〜4 / ホイール）、右クリックSRスコープズーム
+ * - Qキー重力変更＋照準面のプレビューマーカー
+ */
+export class PlayerController {
+  constructor(camera, scene, domElement) {
+    this.camera = camera;
+    this.scene = scene;
+    this.domElement = domElement;
+
+    this.footPos = new THREE.Vector3(-12, 0.05, -16);
+    this.velocity = new THREE.Vector3();
+    this.up = new THREE.Vector3(0, 1, 0);          // 現在の物理アップベクトル（6軸）
+    this.visualUp = new THREE.Vector3(0, 1, 0);
+
+    // 基準姿勢クォータニオン（ワールド (0,1,0) -> up への滑らか回転）
+    this.basisQuat = new THREE.Quaternion();
+    this.targetBasisQuat = new THREE.Quaternion();
+
+    this.yaw = 0;
+    this.pitch = 0;
+
+    this.crouching = false;
+    this.crouchAmount = 0;
+    this.grounded = true;
+    this.wasGrounded = true;
+    this.airTime = 0;
+    this.sprinting = false;
+
+    this.hp = PLAYER_CFG.MAX_HP;
+    this.alive = true;
+
+    this.gravityCooldown = 0;
+    this.weaponIndex = 0;
+    this.fireCooldown = 0;
+    this.isScoping = false;
+    this.mouseDown = false;
+    this.semiFired = false;
+
+    this.localVelF = 0;
+    this.localVelR = 0;
+
+    // 入力状態
+    this.keys = new Set();
+    this.isLocked = false;
+    this.enabled = false;
+
+    // 一人称ビューモデル
+    this.vmRoot = new THREE.Group();
+    this.camera.add(this.vmRoot);
+    this.vmMeshes = WEAPONS.map((w) => {
+      const m = buildToyGunMesh(w.id);
+      // スナイパーは銃身が長いので少し奥・下に構えて画面を塞がないようにする
+      if (w.id === 'sniper') {
+        m.position.set(0.3, -0.27, -0.62);
+        m.scale.setScalar(0.82);
+      } else {
+        m.position.set(0.27, -0.23, -0.46);
+        m.scale.setScalar(0.9);
+      }
+      m.visible = false;
+      this.vmRoot.add(m);
+      return m;
+    });
+    this.vmMeshes[0].visible = true;
+    this._vmRecoil = 0;
+    this._vmBobPhase = 0;
+    this._vmSwitchAnim = 0;
+
+
+    this._onShootCallback = null;
+    this._onGravityCallback = null;
+    this._onLandCallback = null;
+    this._onWeaponChangeCallback = null;
+    this._onPointerLockChange = null;
+
+    this._bindEvents();
+  }
+
+  setCallbacks({ onShoot, onGravity, onLand, onWeaponChange, onPointerLockChange }) {
+    this._onShootCallback = onShoot;
+    this._onGravityCallback = onGravity;
+    this._onLandCallback = onLand;
+    this._onWeaponChangeCallback = onWeaponChange;
+    this._onPointerLockChange = onPointerLockChange;
+  }
+
+  reset(spawn) {
+    this.footPos.copy(spawn.position);
+    this.velocity.set(0, 0, 0);
+    this.up.copy(spawn.up || new THREE.Vector3(0, 1, 0));
+    this.visualUp.copy(this.up);
+    this.targetBasisQuat.setFromUnitVectors(new THREE.Vector3(0, 1, 0), this.up);
+    this.basisQuat.copy(this.targetBasisQuat);
+    this.yaw = spawn.yaw || 0;
+    this.pitch = 0;
+    this.crouching = false;
+    this.crouchAmount = 0;
+    this.grounded = true;
+    this.wasGrounded = true;
+    this.airTime = 0;
+    this.hp = PLAYER_CFG.MAX_HP;
+    this.alive = true;
+    this.gravityCooldown = 0;
+    this.fireCooldown = 0;
+    this.setScoping(false);
+    this.syncCamera(1.0);
+  }
+
+  requestPointerLock() {
+    if (this.domElement && this.domElement.requestPointerLock) {
+      try {
+        const res = this.domElement.requestPointerLock();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      } catch {
+        // ignore in embedded / non-lockable contexts
+      }
+    }
+  }
+
+  exitPointerLock() {
+    if (document.pointerLockElement && document.exitPointerLock) {
+      document.exitPointerLock();
+    }
+  }
+
+  _bindEvents() {
+    document.addEventListener('pointerlockchange', () => {
+      this.isLocked = document.pointerLockElement === this.domElement;
+      if (!this.isLocked) {
+        this.mouseDown = false;
+        this.setScoping(false);
+        this.keys.clear();
+      }
+      if (this._onPointerLockChange) this._onPointerLockChange(this.isLocked);
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!this.enabled || !this.isLocked || !this.alive) return;
+      const sens = this.isScoping ? 0.00085 : 0.0021;
+      this.yaw -= e.movementX * sens;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.48, 1.48);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (!this.enabled) return;
+      // 入力フィールド中などは無視
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+
+      this.keys.add(e.code);
+
+      if (e.code === 'Digit1') this.selectWeapon(0);
+      else if (e.code === 'Digit2') this.selectWeapon(1);
+      else if (e.code === 'Digit3') this.selectWeapon(2);
+      else if (e.code === 'Digit4') this.selectWeapon(3);
+      else if (e.code === 'KeyQ') {
+        this._pendingGravityTrigger = true;
+      } else if (e.code === 'Space') {
+        if (this.isLocked) e.preventDefault();
+        this._pendingJump = true;
+      } else if (e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'KeyC') {
+        if (this.isLocked) e.preventDefault();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      if (!this.enabled || !this.isLocked || !this.alive) return;
+      if (e.button === 0) {
+        this.mouseDown = true;
+        this.semiFired = false;
+      } else if (e.button === 2) {
+        if (this.getWeapon().zoomFov) {
+          this.setScoping(true);
+        }
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) {
+        this.mouseDown = false;
+        this.semiFired = false;
+      } else if (e.button === 2) {
+        this.setScoping(false);
+      }
+    });
+
+    window.addEventListener('contextmenu', (e) => {
+      if (this.enabled && this.isLocked) e.preventDefault();
+    });
+
+    window.addEventListener('wheel', (e) => {
+      if (!this.enabled || !this.isLocked || !this.alive) return;
+      const dir = Math.sign(e.deltaY);
+      if (dir !== 0) {
+        const next = (this.weaponIndex + dir + WEAPONS.length) % WEAPONS.length;
+        this.selectWeapon(next);
+      }
+    }, { passive: true });
+  }
+
+  getWeapon() {
+    return WEAPONS[this.weaponIndex] || WEAPONS[0];
+  }
+
+  selectWeapon(idx) {
+    if (idx < 0 || idx >= WEAPONS.length) return;
+    if (this.weaponIndex === idx) return;
+    this.weaponIndex = idx;
+    this.setScoping(false);
+    this.vmMeshes.forEach((m, i) => { m.visible = i === idx; });
+    this._vmSwitchAnim = 1.0;
+    if (this._onWeaponChangeCallback) this._onWeaponChangeCallback(idx);
+  }
+
+  setScoping(active) {
+    const canZoom = Boolean(this.getWeapon().zoomFov);
+    this.isScoping = active && canZoom && this.alive;
+    this.vmRoot.visible = !this.isScoping;
+  }
+
+  /**
+   * 現在の重力基準平面における前・右ベクトルを返す
+   */
+  getHorizontalBasis(forwardOut = new THREE.Vector3(), rightOut = new THREE.Vector3()) {
+    const yawQ = _q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    const rot = _q2.copy(this.targetBasisQuat).multiply(yawQ);
+    forwardOut.set(0, 0, -1).applyQuaternion(rot).normalize();
+    rightOut.set(1, 0, 0).applyQuaternion(rot).normalize();
+    return { forward: forwardOut, right: rightOut };
+  }
+
+  /**
+   * キャラクターモデルのワールドクォータニオン（重力姿勢＋Yaw）
+   */
+  getBodyQuaternion(out = new THREE.Quaternion()) {
+    const yawQ = _q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    return out.copy(this.basisQuat).multiply(yawQ);
+  }
+
+  /**
+   * Qキーによる重力方向切替（現在の視線先にある重力可能面の法線を新Upにする）
+   */
+  tryShiftGravity(arenaMeshes) {
+    if (this.gravityCooldown > 0 || !this.alive) return false;
+
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    _ray.set(this.camera.position, dir);
+    _ray.near = 0.2;
+    _ray.far = PLAYER_CFG.GRAVITY_MAX_RANGE;
+
+    const hits = _ray.intersectObjects(arenaMeshes, false);
+    if (hits.length === 0) return false;
+
+    const hit = hits[0];
+    if (!hit.object.userData?.gravityAllowed) return false;
+
+    const rawNormal = getWorldNormal(hit, new THREE.Vector3());
+    if (rawNormal.dot(dir) > 0) rawNormal.negate();
+    const newUp = snapToCardinalNormal(rawNormal, new THREE.Vector3());
+
+    // すでに同じ重力方向なら発動しない
+    if (newUp.dot(this.up) > 0.9) return false;
+
+    // 切替前の視線方向を保存して、新平面でも視線が自然に繋がるようにする
+    const prevLook = dir.clone();
+    const prevHeight = this.crouching ? PLAYER_CFG.CROUCH_HEIGHT : PLAYER_CFG.STAND_HEIGHT;
+    const bodyCenter = this.footPos.clone().addScaledVector(this.up, prevHeight * 0.5);
+
+    // 最短回転クォータニオンで targetBasisQuat を更新（slerp で滑らかに追従）
+    const deltaQ = new THREE.Quaternion().setFromUnitVectors(this.up, newUp);
+    const nextTargetBasis = deltaQ.clone().multiply(this.targetBasisQuat).normalize();
+
+    this.up.copy(newUp);
+    this.targetBasisQuat.copy(nextTargetBasis);
+
+    // 新しい footPos をボディ中心から再配置（壁にめり込まないよう安全化）
+    this.footPos.copy(bodyCenter).addScaledVector(this.up, -prevHeight * 0.5);
+
+    // 新基準におけるローカル視線から yaw / pitch を滑らかに引き継ぐ
+    const invBasis = nextTargetBasis.clone().invert();
+    const localLook = prevLook.clone().applyQuaternion(invBasis).normalize();
+    this.yaw = Math.atan2(-localLook.x, -localLook.z);
+    this.pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(localLook.y, -0.98, 0.98)), -1.45, 1.45);
+
+    // 新しい床へ向けてわずかに初速を与え、気持ちよく吸い付く感覚に
+    this.velocity.multiplyScalar(0.35);
+    this.velocity.addScaledVector(newUp, -4.5);
+    this.grounded = false;
+    this.gravityCooldown = PLAYER_CFG.GRAVITY_COOLDOWN;
+
+    sound.playGravityShift();
+    if (this._onGravityCallback) this._onGravityCallback(newUp, hit.point);
+    return true;
+  }
+
+  syncCamera(dt) {
+    // 基準クォータニオンを slerp で滑らかに回転
+    const slerpAlpha = dt >= 1 ? 1 : 1 - Math.exp(-9.5 * dt);
+    this.basisQuat.slerp(this.targetBasisQuat, slerpAlpha);
+    this.visualUp.set(0, 1, 0).applyQuaternion(this.basisQuat).normalize();
+
+    const eyeH = THREE.MathUtils.lerp(PLAYER_CFG.STAND_EYE, PLAYER_CFG.CROUCH_EYE, this.crouchAmount);
+    this.camera.position.copy(this.footPos).addScaledVector(this.up, eyeH);
+
+    // 最終カメラ姿勢: basisQuat * yawQuat * pitchQuat
+    const qYaw = _q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    const qPitch = _q2.setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
+    this.camera.quaternion.copy(this.basisQuat).multiply(qYaw).multiply(qPitch);
+
+    // スコープFOV補間
+    const targetFov = this.isScoping ? (this.getWeapon().zoomFov || 26) : 72;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-16 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  update(dt, colliders, arenaMeshes) {
+    if (this.gravityCooldown > 0) {
+      this.gravityCooldown = Math.max(0, this.gravityCooldown - dt);
+    }
+    if (this.fireCooldown > 0) {
+      this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    }
+
+    if (!this.enabled || !this.alive) {
+      return;
+    }
+
+    // 矢印キーによる補助エイム回転（タッチパッドや非ロック環境でも精密照準可能）
+    const keyTurnSpeed = this.isScoping ? 0.85 : 1.75;
+    if (this.keys.has('ArrowLeft'))  this.yaw += keyTurnSpeed * dt;
+    if (this.keys.has('ArrowRight')) this.yaw -= keyTurnSpeed * dt;
+    if (this.keys.has('ArrowUp'))    this.pitch = THREE.MathUtils.clamp(this.pitch + keyTurnSpeed * 0.8 * dt, -1.48, 1.48);
+    if (this.keys.has('ArrowDown'))  this.pitch = THREE.MathUtils.clamp(this.pitch - keyTurnSpeed * 0.8 * dt, -1.48, 1.48);
+
+    // Qキー重力変更処理
+    if (this._pendingGravityTrigger) {
+      this._pendingGravityTrigger = false;
+      this.tryShiftGravity(arenaMeshes);
+    }
+
+    // しゃがみ処理（Ctrl or C）
+    const wantsCrouch = this.keys.has('ControlLeft') || this.keys.has('ControlRight') || this.keys.has('KeyC');
+    if (wantsCrouch) {
+      this.crouching = true;
+    } else if (this.crouching) {
+      if (canStandUp(this.footPos, this.up, PLAYER_CFG.RADIUS, colliders)) {
+        this.crouching = false;
+      }
+    }
+    this.crouchAmount = THREE.MathUtils.lerp(this.crouchAmount, this.crouching ? 1 : 0, 1 - Math.exp(-13 * dt));
+
+    // WASD 移動入力
+    const { forward, right } = this.getHorizontalBasis(_v1, _v2);
+    let moveF = 0;
+    let moveR = 0;
+    if (this.keys.has('KeyW')) moveF += 1;
+    if (this.keys.has('KeyS')) moveF -= 1;
+    if (this.keys.has('KeyD')) moveR += 1;
+    if (this.keys.has('KeyA')) moveR -= 1;
+
+    const wishDir = new THREE.Vector3()
+      .addScaledVector(forward, moveF)
+      .addScaledVector(right, moveR);
+    if (wishDir.lengthSq() > 0.001) wishDir.normalize();
+
+    const wCfg = this.getWeapon();
+    this.sprinting = this.keys.has('ShiftLeft') && !this.crouching && !this.isScoping && moveF > 0;
+    let maxSpeed = this.crouching
+      ? PLAYER_CFG.CROUCH_SPEED
+      : this.sprinting
+        ? PLAYER_CFG.SPRINT_SPEED
+        : PLAYER_CFG.WALK_SPEED;
+    maxSpeed *= wCfg.moveMult;
+    if (this.isScoping) maxSpeed *= 0.6;
+
+    // 現在の水平速度と垂直速度（up方向）を分離
+    const upSpeed = this.velocity.dot(this.up);
+    const horizVel = this.velocity.clone().addScaledVector(this.up, -upSpeed);
+
+    const accel = this.grounded ? 14.0 : 4.2;
+    const targetHoriz = wishDir.multiplyScalar(maxSpeed);
+    horizVel.lerp(targetHoriz, 1 - Math.exp(-accel * dt));
+
+    let nextUpSpeed = upSpeed - PLAYER_CFG.GRAVITY * dt;
+    if (this._pendingJump) {
+      this._pendingJump = false;
+      if (this.grounded) {
+        nextUpSpeed = PLAYER_CFG.JUMP_SPEED;
+        this.grounded = false;
+      }
+    }
+
+    this.velocity.copy(horizVel).addScaledVector(this.up, nextUpSpeed);
+
+    // 衝突解決（しゃがみ時は当たり判定の高さも連動して縮む）
+    const curHeight = this.crouching ? PLAYER_CFG.CROUCH_HEIGHT : PLAYER_CFG.STAND_HEIGHT;
+    this.grounded = moveWithCollisions(
+      this.footPos,
+      this.velocity,
+      this.up,
+      curHeight,
+      PLAYER_CFG.RADIUS,
+      dt,
+      colliders
+    );
+
+    // 着地判定＆マグネット着地エフェクト
+    if (this.grounded && !this.wasGrounded && this.airTime > 0.16) {
+      sound.playMagnetLand();
+      if (this._onLandCallback) this._onLandCallback(this.footPos, this.up);
+    }
+    this.airTime = this.grounded ? 0 : this.airTime + dt;
+    this.wasGrounded = this.grounded;
+
+    // ローカル移動速度を記録（アニメーション＆オンライン同期用）
+    this.localVelF = horizVel.dot(forward);
+    this.localVelR = horizVel.dot(right);
+
+    // カメラ同期
+    this.syncCamera(dt);
+
+    // 射撃処理
+    const wantsFire = this.mouseDown && (wCfg.auto || !this.semiFired);
+    if (wantsFire && this.fireCooldown <= 0) {
+      this.fireCooldown = wCfg.fireRate;
+      this.semiFired = true;
+      this._fireCurrentWeapon(wCfg);
+    }
+
+    // ビューモデルのボブ＆反動アニメーション
+    this._updateViewModel(dt, horizVel.length());
+  }
+
+  _fireCurrentWeapon(wCfg) {
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+
+    // わずかな拡散（スナイパー・ピストルは超高精度）
+    const spread = this.isScoping ? wCfg.spread * 0.15 : wCfg.spread * (this.crouching ? 0.65 : 1.0);
+    if (spread > 0) {
+      dir.x += (Math.random() - 0.5) * spread;
+      dir.y += (Math.random() - 0.5) * spread;
+      dir.z += (Math.random() - 0.5) * spread;
+      dir.normalize();
+    }
+
+    // 発射位置（カメラ正面の少し先）
+    const origin = this.camera.position.clone().addScaledVector(dir, 0.52);
+
+    this._vmRecoil = Math.min(0.12, this._vmRecoil + wCfg.recoil * 1.6);
+    this.pitch = Math.min(1.48, this.pitch + wCfg.recoil * 0.28);
+
+    sound.playShoot(wCfg.id, 0);
+    if (this._onShootCallback) {
+      this._onShootCallback({ origin, dir, weaponId: wCfg.id });
+    }
+  }
+
+  _updateViewModel(dt, speed) {
+    this._vmRecoil = THREE.MathUtils.lerp(this._vmRecoil, 0, 1 - Math.exp(-16 * dt));
+    this._vmSwitchAnim = Math.max(0, this._vmSwitchAnim - dt * 4.5);
+
+    if (this.grounded && speed > 0.3) {
+      this._vmBobPhase += dt * (5.5 + speed * 0.7);
+    }
+    const bobAmp = this.grounded ? Math.min(0.015, speed * 0.0018) : 0.002;
+    const bobX = Math.cos(this._vmBobPhase) * bobAmp;
+    const bobY = Math.abs(Math.sin(this._vmBobPhase)) * bobAmp * 1.4;
+
+    const crouchShiftY = this.crouchAmount * -0.025;
+    const switchDrop = this._vmSwitchAnim * -0.22;
+
+    this.vmRoot.position.set(
+      bobX,
+      bobY + crouchShiftY + switchDrop,
+      this._vmRecoil
+    );
+    this.vmRoot.rotation.set(this._vmRecoil * 1.8, 0, -bobX * 1.5);
+  }
+}

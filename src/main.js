@@ -1,0 +1,800 @@
+import * as THREE from 'three';
+import { buildToyboxArena } from './arena.js';
+import { ProjectileManager } from './weapons.js';
+import { ActionFigure, FigureEffectsManager } from './character.js';
+import { PlayerController } from './player.js';
+import { NpcFighter } from './ai.js';
+import { PeerNetwork } from './network.js';
+import { HudManager } from './hud.js';
+import { sound } from './audio.js';
+import { PLAYER_CFG, DIFFICULTIES, WEAPONS } from './constants.js';
+
+// ===== レンダラー＆シーン初期化 =====
+const container = document.getElementById('game-container');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+container.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 160);
+scene.add(camera);
+
+const arena = buildToyboxArena(scene, renderer);
+const projectiles = new ProjectileManager(scene);
+const figEffects = new FigureEffectsManager(scene);
+const hud = new HudManager();
+const net = new PeerNetwork();
+
+const player = new PlayerController(camera, scene, renderer.domElement);
+
+// プレイヤー自身の厳密ヒットボックス用フィギュア（レイヤー1に配置し一人称カメラには非表示、レイキャストには完全一致）
+const playerFigure = new ActionFigure('player', 'blue');
+playerFigure.setLayer(1);
+scene.add(playerFigure.root);
+
+// 対戦相手（NPC または オンライン相手 / 練習ターゲット）のフィギュア
+let enemyFigure = new ActionFigure('enemy', 'red');
+scene.add(enemyFigure.root);
+enemyFigure.setVisible(false);
+
+const npc = new NpcFighter(enemyFigure, 'normal');
+
+// ===== ゲーム状態 =====
+const state = {
+  mode: 'title',        // 'title' | 'npc' | 'online' | 'practice'
+  difficulty: 'normal',
+  paused: false,
+  matchOver: false,
+  playerScore: 0,
+  enemyScore: 0,
+  localRole: 'host',    // オンライン時: 'host'(青) | 'guest'(赤)
+  playerRespawnTimer: 0,
+  enemyRespawnTimer: 0,
+  practiceEnemyHp: PLAYER_CFG.MAX_HP,
+  netSendAccum: 0,
+};
+
+// オンライン相手の滑らか補間状態
+const remote = {
+  targetPos: new THREE.Vector3(12, 0.05, 16),
+  targetQuat: new THREE.Quaternion(),
+  up: new THREE.Vector3(0, 1, 0),
+  velF: 0,
+  velR: 0,
+  crouch: false,
+  pitch: 0,
+  grounded: true,
+  weaponId: 'ar',
+  hp: PLAYER_CFG.MAX_HP,
+  alive: true,
+  hasData: false,
+};
+
+function rebuildEnemyFigure(team) {
+  scene.remove(enemyFigure.root);
+  enemyFigure = new ActionFigure('enemy', team);
+  scene.add(enemyFigure.root);
+  npc.figure = enemyFigure;
+}
+
+function getSafeSpawn(forEnemy = false) {
+  const pts = arena.spawnPoints;
+  if (state.mode === 'online') {
+    const idx = forEnemy ? (state.localRole === 'host' ? 1 : 0) : (state.localRole === 'host' ? 0 : 1);
+    return pts[idx];
+  }
+  const otherPos = forEnemy ? player.footPos : npc.footPos;
+  let best = pts[forEnemy ? 1 : 0];
+  let bestDist = -1;
+  for (const sp of pts) {
+    const d = sp.position.distanceTo(otherPos);
+    if (d > bestDist) {
+      bestDist = d;
+      best = sp;
+    }
+  }
+  return best;
+}
+
+function syncPlayerFigure(dt) {
+  playerFigure.root.position.copy(player.footPos);
+  playerFigure.root.quaternion.copy(player.getBodyQuaternion());
+  playerFigure.setWeapon(player.getWeapon().id);
+  playerFigure.updateAnimation({
+    velF: player.localVelF,
+    velR: player.localVelR,
+    crouchTarget: player.crouching,
+    pitch: player.pitch,
+    grounded: player.grounded,
+    dt,
+  });
+  playerFigure.root.updateMatrixWorld(true);
+}
+
+// ===== マッチ開始・リマッチ =====
+function startNpcMatch(diffKey) {
+  sound.ensure();
+  net.disconnect();
+  state.mode = 'npc';
+  state.difficulty = diffKey;
+  state.paused = false;
+  state.matchOver = false;
+  state.playerScore = 0;
+  state.enemyScore = 0;
+  state.playerRespawnTimer = 0;
+  state.enemyRespawnTimer = 0;
+
+  rebuildEnemyFigure('red');
+  playerFigure.clearPaint();
+  npc.setDifficulty(diffKey);
+
+  projectiles.clearAll();
+  player.enabled = true;
+  player.reset(arena.spawnPoints[0]);
+  npc.reset(arena.spawnPoints[1]);
+  syncPlayerFigure(0.016);
+
+  hud.showScreen('playing');
+  hud.setModeInfo(DIFFICULTIES[diffKey].label, 'NPC');
+  hud.setScores(0, 0);
+  hud.setHp(player.hp);
+  hud.setWeapon(player.weaponIndex);
+  hud.setGravity(player.up, 0);
+  hud.setResumeHint(false);
+  player.requestPointerLock();
+}
+
+function startPracticeMode() {
+  sound.ensure();
+  net.disconnect();
+  state.mode = 'practice';
+  state.paused = false;
+  state.matchOver = false;
+  state.playerScore = 0;
+  state.enemyScore = 0;
+  state.practiceEnemyHp = PLAYER_CFG.MAX_HP;
+
+  rebuildEnemyFigure('red');
+  playerFigure.clearPaint();
+  enemyFigure.setVisible(true);
+  enemyFigure.root.position.set(-7.2, 0, -9.2);
+  enemyFigure.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.18);
+
+  projectiles.clearAll();
+  player.enabled = true;
+  player.reset({
+    position: new THREE.Vector3(-10.5, 0.05, -13.5),
+    yaw: -Math.PI * 0.8,
+    up: new THREE.Vector3(0, 1, 0),
+  });
+  syncPlayerFigure(0.016);
+
+  hud.showScreen('playing');
+  hud.setModeInfo('PRACTICE', 'DUMMY');
+  hud.setScores(0, 0);
+  hud.setHp(player.hp);
+  hud.setWeapon(player.weaponIndex);
+  hud.setGravity(player.up, 0);
+  hud.setResumeHint(false);
+  player.requestPointerLock();
+}
+
+function startOnlineMatch(role, roomCode) {
+  sound.ensure();
+  state.mode = 'online';
+  state.localRole = role;
+  state.paused = false;
+  state.matchOver = false;
+  state.playerScore = 0;
+  state.enemyScore = 0;
+  state.playerRespawnTimer = 0;
+  state.enemyRespawnTimer = 0;
+
+  // ホストは青、ゲストは赤（敵はその逆の色）
+  rebuildEnemyFigure(role === 'host' ? 'red' : 'blue');
+  playerFigure.clearPaint();
+  enemyFigure.setVisible(true);
+
+  const mySpawn = arena.spawnPoints[role === 'host' ? 0 : 1];
+  const oppSpawn = arena.spawnPoints[role === 'host' ? 1 : 0];
+
+  projectiles.clearAll();
+  player.enabled = true;
+  player.reset(mySpawn);
+  syncPlayerFigure(0.016);
+
+  remote.targetPos.copy(oppSpawn.position);
+  remote.targetQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), oppSpawn.yaw);
+  remote.up.set(0, 1, 0);
+  remote.hp = PLAYER_CFG.MAX_HP;
+  remote.alive = true;
+  remote.hasData = false;
+  enemyFigure.root.position.copy(remote.targetPos);
+  enemyFigure.root.quaternion.copy(remote.targetQuat);
+
+  hud.showScreen('playing');
+  hud.setModeInfo(`1V1 // ${roomCode}`, role === 'host' ? 'GUEST' : 'HOST');
+  hud.setScores(0, 0);
+  hud.setHp(player.hp);
+  hud.setWeapon(player.weaponIndex);
+  hud.setGravity(player.up, 0);
+  hud.setResumeHint(false);
+  player.requestPointerLock();
+}
+
+function returnToTitle() {
+  net.disconnect();
+  state.mode = 'title';
+  state.paused = false;
+  state.matchOver = false;
+  player.enabled = false;
+  player.setScoping(false);
+  player.exitPointerLock();
+  enemyFigure.setVisible(false);
+  projectiles.clearAll();
+  hud.setScope(false);
+  hud.setResumeHint(false);
+  hud.showScreen('home');
+}
+
+function triggerMatchEnd(playerWon, detail) {
+  state.matchOver = true;
+  player.enabled = false;
+  player.setScoping(false);
+  player.exitPointerLock();
+  hud.setScope(false);
+  hud.setResumeHint(false);
+  hud.showResult(playerWon, state.playerScore, state.enemyScore, detail);
+}
+
+// ===== キル＆ダメージ処理 =====
+function handlePlayerKilled(bounces, zone) {
+  if (!player.alive) return;
+  player.alive = false;
+  player.hp = 0;
+  player.setScoping(false);
+  hud.setScope(false);
+  hud.setHp(0);
+  hud.flashDamage();
+  sound.playShatter();
+  figEffects.spawnShatter(playerFigure, player.up.clone().negate());
+
+  if (state.mode === 'npc') {
+    state.enemyScore += 1;
+    hud.setScores(state.playerScore, state.enemyScore);
+    hud.showKillBanner(`SHATTERED BY ${bounces}x RICOCHET!`, '#ff6b7a');
+    if (state.enemyScore >= PLAYER_CFG.WIN_SCORE) {
+      setTimeout(() => {
+        if (state.mode === 'npc' && !state.matchOver) {
+          triggerMatchEnd(false, `難易度 ${state.difficulty.toUpperCase()} のNPCに敗北しました。`);
+        }
+      }, 1400);
+    } else {
+      state.playerRespawnTimer = 2.1;
+    }
+  } else if (state.mode === 'online') {
+    state.enemyScore += 1;
+    hud.setScores(state.playerScore, state.enemyScore);
+    hud.showKillBanner(`SHATTERED BY ${bounces}x ${zone === 'head' ? 'HEADSHOT ' : ''}RICOCHET!`, '#ff6b7a');
+    if (state.enemyScore >= PLAYER_CFG.WIN_SCORE) {
+      setTimeout(() => {
+        if (state.mode === 'online' && !state.matchOver) {
+          triggerMatchEnd(false, 'オンライン1v1で敗北しました。リマッチに挑戦しよう！');
+        }
+      }, 1300);
+    } else {
+      state.playerRespawnTimer = 2.1;
+    }
+  }
+}
+
+function handleEnemyKilled(bounces, zone) {
+  sound.playShatter();
+  const downVec = state.mode === 'npc' ? npc.up.clone().negate() : remote.up.clone().negate();
+  figEffects.spawnShatter(enemyFigure, downVec);
+  enemyFigure.setVisible(false);
+
+  const label = `${bounces}x RICOCHET${zone === 'head' ? ' HEADSHOT' : ''} KILL!`;
+  hud.showKillBanner(label, '#ffd93d');
+
+  if (state.mode === 'npc') {
+    npc.alive = false;
+    state.playerScore += 1;
+    hud.setScores(state.playerScore, state.enemyScore);
+    if (state.playerScore >= PLAYER_CFG.WIN_SCORE) {
+      setTimeout(() => {
+        if (state.mode === 'npc' && !state.matchOver) {
+          triggerMatchEnd(true, `難易度 ${state.difficulty.toUpperCase()} のNPCに勝利しました！`);
+        }
+      }, 1400);
+    } else {
+      state.enemyRespawnTimer = 2.1;
+    }
+  } else if (state.mode === 'practice') {
+    state.playerScore += 1;
+    hud.setScores(state.playerScore, 0);
+    state.enemyRespawnTimer = 2.0;
+  } else if (state.mode === 'online') {
+    remote.alive = false;
+    state.playerScore += 1;
+    hud.setScores(state.playerScore, state.enemyScore);
+    if (state.playerScore >= PLAYER_CFG.WIN_SCORE) {
+      setTimeout(() => {
+        if (state.mode === 'online' && !state.matchOver) {
+          triggerMatchEnd(true, 'オンライン1v1に勝利しました！');
+        }
+      }, 1300);
+    }
+  }
+}
+
+// ===== プレイヤーイベント接続 =====
+player.setCallbacks({
+  onShoot: ({ origin, dir, weaponId }) => {
+    hud.pulseCrosshair();
+    projectiles.spawnShot({
+      origin,
+      dir,
+      weaponId,
+      ownerId: 'player',
+      isLocalAuthoritative: true,
+    });
+    if (state.mode === 'online' && net.connected) {
+      net.send({
+        type: 'shoot',
+        origin: [origin.x, origin.y, origin.z],
+        dir: [dir.x, dir.y, dir.z],
+        weaponId,
+      });
+    }
+  },
+  onGravity: (newUp) => {
+    hud.flashGravity();
+    if (state.mode === 'online' && net.connected) {
+      net.send({
+        type: 'gravity',
+        pos: [player.footPos.x, player.footPos.y, player.footPos.z],
+        up: [newUp.x, newUp.y, newUp.z],
+      });
+    }
+  },
+  onLand: (footPos, upVec) => {
+    figEffects.spawnMagnetLanding(footPos, upVec);
+  },
+  onWeaponChange: (idx) => {
+    hud.setWeapon(idx);
+  },
+  onPointerLockChange: (locked) => {
+    if (state.mode === 'title' || state.matchOver) return;
+    if (!locked && !state.paused) {
+      hud.setResumeHint(true);
+    } else if (locked) {
+      state.paused = false;
+      hud.showScreen('playing');
+      hud.setResumeHint(false);
+    }
+  },
+});
+
+// ===== PeerJS ネットワーク受信ハンドラ =====
+net.onStatus = (msg, isErr) => {
+  hud.setOnlineStatus(msg, isErr);
+};
+
+net.onConnected = (role, code) => {
+  startOnlineMatch(role, code);
+};
+
+net.onDisconnected = () => {
+  if (state.mode === 'online') {
+    hud.showKillBanner('OPPONENT DISCONNECTED', '#ff6b7a');
+    setTimeout(() => {
+      if (state.mode === 'online') returnToTitle();
+    }, 1800);
+  }
+};
+
+net.onMessage = (msg) => {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'state') {
+    remote.targetPos.set(msg.pos[0], msg.pos[1], msg.pos[2]);
+    remote.targetQuat.set(msg.quat[0], msg.quat[1], msg.quat[2], msg.quat[3]);
+    remote.up.set(msg.up[0], msg.up[1], msg.up[2]);
+    remote.crouch = Boolean(msg.crouch);
+    remote.velF = msg.velF || 0;
+    remote.velR = msg.velR || 0;
+    remote.pitch = msg.pitch || 0;
+    remote.grounded = msg.grounded !== false;
+    remote.hp = msg.hp ?? PLAYER_CFG.MAX_HP;
+    if (msg.weaponId && msg.weaponId !== remote.weaponId) {
+      remote.weaponId = msg.weaponId;
+      enemyFigure.setWeapon(msg.weaponId);
+    }
+    if (msg.alive && !remote.alive) {
+      remote.alive = true;
+      enemyFigure.clearPaint();
+      enemyFigure.setVisible(true);
+    }
+    if (!remote.hasData) {
+      remote.hasData = true;
+      enemyFigure.root.position.copy(remote.targetPos);
+      enemyFigure.root.quaternion.copy(remote.targetQuat);
+    }
+  } else if (msg.type === 'shoot') {
+    const origin = new THREE.Vector3(msg.origin[0], msg.origin[1], msg.origin[2]);
+    const dir = new THREE.Vector3(msg.dir[0], msg.dir[1], msg.dir[2]);
+    const dist = origin.distanceTo(camera.position);
+    sound.playShoot(msg.weaponId, dist);
+    enemyFigure.triggerRecoil(0.24);
+    projectiles.spawnShot({
+      origin,
+      dir,
+      weaponId: msg.weaponId,
+      ownerId: 'enemy',
+      isLocalAuthoritative: false,
+    });
+  } else if (msg.type === 'hit') {
+    if (!player.alive || state.matchOver) return;
+    if (msg.bounces === 0) {
+      sound.playPlasticDeflect(0);
+      return;
+    }
+    if (msg.point && msg.normal && msg.paintColor) {
+      playerFigure.applyPaintSplat({
+        hitMesh: null,
+        point: new THREE.Vector3(msg.point[0], msg.point[1], msg.point[2]),
+        normal: new THREE.Vector3(msg.normal[0], msg.normal[1], msg.normal[2]),
+        colorHex: msg.paintColor,
+      });
+    }
+    sound.playPaintSplat(0);
+    player.hp = Math.max(0, player.hp - msg.damage);
+    hud.setHp(player.hp);
+    hud.flashDamage();
+    sound.playHit(msg.zone === 'head', msg.bounces);
+    if (player.hp <= 0) {
+      handlePlayerKilled(msg.bounces, msg.zone);
+    }
+  } else if (msg.type === 'gravity') {
+    const p = new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]);
+    const u = new THREE.Vector3(msg.up[0], msg.up[1], msg.up[2]);
+    figEffects.spawnMagnetLanding(p, u);
+    sound.playGravityShift();
+  } else if (msg.type === 'rematch') {
+    startOnlineMatch(state.localRole, net.roomCode);
+  }
+};
+
+// ===== UI ボタンイベント =====
+document.querySelectorAll('.btn-diff').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const diff = btn.getAttribute('data-diff') || 'normal';
+    startNpcMatch(diff);
+  });
+});
+
+document.getElementById('btn-practice')?.addEventListener('click', () => {
+  startPracticeMode();
+});
+
+document.getElementById('btn-open-online')?.addEventListener('click', () => {
+  sound.ensure();
+  hud.setHostCode(null);
+  hud.setOnlineStatus('部屋を作成するか、相手の部屋コードを入力して参加してください。', false);
+  hud.showScreen('online');
+});
+
+document.getElementById('btn-online-back')?.addEventListener('click', () => {
+  net.disconnect();
+  hud.showScreen('home');
+});
+
+document.getElementById('btn-host-room')?.addEventListener('click', () => {
+  const code = net.hostRoom();
+  if (code) hud.setHostCode(code);
+});
+
+document.getElementById('btn-copy-code')?.addEventListener('click', () => {
+  const code = net.roomCode;
+  if (code && navigator.clipboard) {
+    navigator.clipboard.writeText(code).then(() => {
+      hud.setOnlineStatus(`部屋コード ${code} をコピーしました！相手に共有してください。`, false);
+    }).catch(() => {});
+  }
+});
+
+document.getElementById('btn-join-room')?.addEventListener('click', () => {
+  const code = hud.joinCodeInput.value;
+  net.joinRoom(code);
+});
+
+hud.joinCodeInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    net.joinRoom(hud.joinCodeInput.value);
+  }
+});
+
+document.getElementById('btn-resume-game')?.addEventListener('click', () => {
+  state.paused = false;
+  hud.showScreen('playing');
+  hud.setResumeHint(false);
+  player.requestPointerLock();
+});
+
+function doRematch() {
+  if (state.mode === 'npc') {
+    startNpcMatch(state.difficulty);
+  } else if (state.mode === 'practice') {
+    startPracticeMode();
+  } else if (state.mode === 'online' && net.connected) {
+    net.send({ type: 'rematch' });
+    startOnlineMatch(state.localRole, net.roomCode);
+  } else {
+    returnToTitle();
+  }
+}
+
+document.getElementById('btn-restart-match')?.addEventListener('click', doRematch);
+document.getElementById('btn-result-rematch')?.addEventListener('click', doRematch);
+document.getElementById('btn-back-title')?.addEventListener('click', returnToTitle);
+document.getElementById('btn-result-title')?.addEventListener('click', returnToTitle);
+
+// ポーズ切替＆キャンバスクリックでポインターロック復帰
+window.addEventListener('keydown', (e) => {
+  if (state.mode === 'title' || state.matchOver) return;
+  if (e.code === 'Escape' || e.code === 'KeyP') {
+    if (!state.paused) {
+      state.paused = true;
+      player.setScoping(false);
+      player.exitPointerLock();
+      hud.setScope(false);
+      hud.setResumeHint(false);
+      hud.showScreen('pause');
+    } else if (e.code === 'KeyP') {
+      state.paused = false;
+      hud.showScreen('playing');
+      player.requestPointerLock();
+    }
+  }
+  // 非ロック時でもテスト射撃しやすいショートカット（KeyF）
+  if (e.code === 'KeyF' && !state.paused && player.alive && !player.isLocked) {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    const wCfg = player.getWeapon();
+    hud.pulseCrosshair();
+    sound.playShoot(wCfg.id, 0);
+    projectiles.spawnShot({
+      origin: camera.position.clone().addScaledVector(dir, 0.52),
+      dir,
+      weaponId: wCfg.id,
+      ownerId: 'player',
+      isLocalAuthoritative: true,
+    });
+  }
+});
+
+renderer.domElement.addEventListener('click', () => {
+  if (state.mode !== 'title' && !state.paused && !state.matchOver && !player.isLocked) {
+    player.requestPointerLock();
+  }
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// デバッグ参照
+window.__TOYBOX__ = { scene, camera, arena, player, npc, enemyFigure, projectiles, net, state, WEAPONS };
+
+// ===== メインゲームループ =====
+const clock = new THREE.Clock();
+let elapsed = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  if (state.mode === 'title') {
+    // タイトル背景：子供部屋アリーナを優雅に俯瞰
+    camera.position.set(
+      Math.cos(elapsed * 0.14) * 18.5,
+      8.0 + Math.sin(elapsed * 0.2) * 2.2,
+      Math.sin(elapsed * 0.14) * 18.5
+    );
+    camera.lookAt(0, 3.4, 0);
+    figEffects.update(dt);
+    hud.update(dt);
+    renderer.render(scene, camera);
+    return;
+  }
+
+  // リスポーンタイマー処理
+  if (!state.paused && !state.matchOver) {
+    if (state.playerRespawnTimer > 0) {
+      state.playerRespawnTimer -= dt;
+      if (state.playerRespawnTimer <= 0) {
+        playerFigure.clearPaint();
+        player.reset(getSafeSpawn(false));
+        hud.setHp(player.hp);
+        hud.setGravity(player.up, 0);
+      }
+    }
+    if (state.enemyRespawnTimer > 0) {
+      state.enemyRespawnTimer -= dt;
+      if (state.enemyRespawnTimer <= 0) {
+        if (state.mode === 'npc') {
+          npc.reset(getSafeSpawn(true));
+        } else if (state.mode === 'practice') {
+          state.practiceEnemyHp = PLAYER_CFG.MAX_HP;
+          enemyFigure.clearPaint();
+          enemyFigure.setVisible(true);
+        }
+      }
+    }
+
+    // プレイヤー更新
+    player.update(dt, arena.colliders, arena.raycastMeshes);
+    syncPlayerFigure(dt);
+    hud.setGravity(player.up, player.gravityCooldown);
+    hud.setScope(player.isScoping);
+
+    // 対戦相手更新
+    if (state.mode === 'npc') {
+      const playerCenter = player.footPos
+        .clone()
+        .addScaledVector(player.up, (player.crouching ? PLAYER_CFG.CROUCH_HEIGHT : PLAYER_CFG.STAND_HEIGHT) * 0.55);
+
+      npc.update(
+        dt,
+        arena,
+        {
+          center: playerCenter,
+          up: player.up,
+          alive: player.alive,
+          hitboxes: player.alive ? playerFigure.hitboxMeshes : [],
+        },
+        ({ origin, dir, weaponId }) => {
+          projectiles.spawnShot({
+            origin,
+            dir,
+            weaponId,
+            ownerId: 'enemy',
+            isLocalAuthoritative: true,
+          });
+        },
+        (footPos, upVec) => figEffects.spawnMagnetLanding(footPos, upVec),
+        (footPos, upVec) => figEffects.spawnMagnetLanding(footPos, upVec)
+      );
+    } else if (state.mode === 'practice') {
+      const crouchDemo = Math.sin(elapsed * 0.9) > 0.45;
+      enemyFigure.updateAnimation({
+        velF: crouchDemo ? 1.5 : 3.6,
+        velR: Math.sin(elapsed * 1.4) * 1.1,
+        crouchTarget: crouchDemo,
+        pitch: Math.sin(elapsed * 1.3) * 0.35,
+        grounded: true,
+        dt,
+      });
+    } else if (state.mode === 'online') {
+      // リモート相手の滑らか補間＆多関節アニメーション再現
+      const alpha = 1 - Math.exp(-15 * dt);
+      enemyFigure.root.position.lerp(remote.targetPos, alpha);
+      enemyFigure.root.quaternion.slerp(remote.targetQuat, alpha);
+      enemyFigure.updateAnimation({
+        velF: remote.velF,
+        velR: remote.velR,
+        crouchTarget: remote.crouch,
+        pitch: remote.pitch,
+        grounded: remote.grounded,
+        dt,
+        onLand: () => figEffects.spawnMagnetLanding(enemyFigure.root.position, remote.up),
+      });
+      enemyFigure.root.updateMatrixWorld(true);
+
+      // 自分の状態を約30Hzで送信
+      state.netSendAccum += dt;
+      if (state.netSendAccum >= 1 / 30 && net.connected) {
+        state.netSendAccum = 0;
+        const bq = player.getBodyQuaternion();
+        net.send({
+          type: 'state',
+          pos: [player.footPos.x, player.footPos.y, player.footPos.z],
+          quat: [bq.x, bq.y, bq.z, bq.w],
+          up: [player.up.x, player.up.y, player.up.z],
+          crouch: player.crouching,
+          velF: player.localVelF,
+          velR: player.localVelR,
+          pitch: player.pitch,
+          grounded: player.grounded,
+          weaponId: player.getWeapon().id,
+          hp: player.hp,
+          alive: player.alive,
+        });
+      }
+    }
+
+    // 弾丸＆跳弾ヒット判定更新
+    projectiles.update(
+      dt,
+      arena.raycastMeshes,
+      (ownerId) => {
+        if (ownerId === 'player') {
+          const enemyAlive = state.mode === 'npc' ? npc.alive : state.mode === 'online' ? remote.alive : enemyFigure.root.visible;
+          return enemyAlive ? enemyFigure.hitboxMeshes : [];
+        }
+        return player.alive ? playerFigure.hitboxMeshes : [];
+      },
+      camera.position,
+      (hit) => {
+        // 自分が撃った弾が敵に命中
+        if (hit.ownerId === 'player' && hit.isLocalAuthoritative) {
+          if (hit.bounces === 0) {
+            hud.showHitMarker('zero', '0 BOUNCE // NO DAMAGE', '#b3c0d4');
+            if (state.mode === 'online' && net.connected) {
+              net.send({ type: 'hit', bounces: 0, damage: 0, zone: hit.zone });
+            }
+            return;
+          }
+
+          sound.playHit(hit.zone === 'head', hit.bounces);
+          const color = hit.zone === 'head' ? '#ffd93d' : hit.bounces >= 3 ? '#ff2e93' : '#25e5ff';
+          hud.showHitMarker(
+            hit.zone === 'head' ? 'head' : 'bounce',
+            `${hit.bounces}x RICOCHET${hit.zone === 'head' ? ' HEADSHOT' : ''} -${hit.damage}`,
+            color
+          );
+
+          if (state.mode === 'npc' && npc.alive) {
+            npc.hp = Math.max(0, npc.hp - hit.damage);
+            npc.notifyDamaged();
+            if (npc.hp <= 0) handleEnemyKilled(hit.bounces, hit.zone);
+          } else if (state.mode === 'practice') {
+            state.practiceEnemyHp -= hit.damage;
+            if (state.practiceEnemyHp <= 0) handleEnemyKilled(hit.bounces, hit.zone);
+          } else if (state.mode === 'online' && remote.alive) {
+            net.send({
+              type: 'hit',
+              bounces: hit.bounces,
+              damage: hit.damage,
+              zone: hit.zone,
+              paintColor: hit.paintColor,
+              point: [hit.point.x, hit.point.y, hit.point.z],
+              normal: [hit.normal.x, hit.normal.y, hit.normal.z],
+            });
+            remote.hp = Math.max(0, remote.hp - hit.damage);
+            if (remote.hp <= 0) {
+              handleEnemyKilled(hit.bounces, hit.zone);
+            }
+          }
+        }
+        // NPCの弾がプレイヤーに命中（オンライン時は相手からの 'hit' イベントで処理）
+        else if (hit.ownerId === 'enemy' && state.mode === 'npc' && player.alive) {
+          if (hit.bounces === 0) {
+            // 直撃0ダメージ：硬質プラスチック弾かれ音のみ（すでにProjectileManagerが再生）
+            return;
+          }
+          player.hp = Math.max(0, player.hp - hit.damage);
+          hud.setHp(player.hp);
+          hud.flashDamage();
+          if (player.hp <= 0) {
+            handlePlayerKilled(hit.bounces, hit.zone);
+          }
+        }
+      }
+    );
+  }
+
+  figEffects.update(dt);
+  hud.update(dt);
+  renderer.render(scene, camera);
+}
+
+animate();

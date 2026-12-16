@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RICOCHET // TOYBOX</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- スナイパースコープオーバーレイ（トイ・オプティカルスコープ） -->
+  <div id="scope-overlay" class="hidden" aria-hidden="true">
+    <div class="scope-vignette"></div>
+    <div class="scope-housing">
+      <div class="scope-glare"></div>
+      <svg class="scope-reticle-svg" viewBox="0 0 200 200">
+        <line x1="12" y1="100" x2="88" y2="100" />
+        <line x1="112" y1="100" x2="188" y2="100" />
+        <line x1="100" y1="12" x2="100" y2="88" />
+        <line x1="100" y1="112" x2="100" y2="188" />
+        <!-- ミル目盛り -->
+        <line x1="50" y1="96" x2="50" y2="104" />
+        <line x1="70" y1="97" x2="70" y2="103" />
+        <line x1="130" y1="97" x2="130" y2="103" />
+        <line x1="150" y1="96" x2="150" y2="104" />
+        <line x1="96" y1="50" x2="104" y2="50" />
+        <line x1="97" y1="70" x2="103" y2="70" />
+        <line x1="97" y1="130" x2="103" y2="130" />
+        <line x1="96" y1="150" x2="104" y2="150" />
+        <circle cx="100" cy="100" r="24" class="scope-inner-circle" />
+      </svg>
+      <div class="scope-dot"></div>
+      <div class="scope-tag">OPTIC // 5x BANK</div>
+    </div>
+  </div>
+
+  <!-- ダメージフラッシュ & 重力切替フラッシュ -->
+  <div id="damage-flash" aria-hidden="true"></div>
+  <div id="gravity-flash" aria-hidden="true"></div>
+
+  <!-- ==================== IN-GAME HUD ==================== -->
+  <div id="hud" class="hidden">
+    <!-- トップ中央スコアボード（5キルLEDピップ付きブロックカウンター） -->
+    <div id="scoreboard">
+      <div class="score-studs score-studs-blue" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="score-studs score-studs-red" aria-hidden="true"><i></i><i></i><i></i></div>
+
+      <div class="score-side score-blue">
+        <div class="score-meta">
+          <span class="score-label">YOU</span>
+          <div id="pips-player" class="score-pips" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i>
+          </div>
+        </div>
+        <span id="score-player" class="score-value">0</span>
+      </div>
+
+      <div class="score-mid">
+        <span id="match-mode-label">VS NPC</span>
+        <span class="score-target">FIRST TO 5</span>
+      </div>
+
+      <div class="score-side score-red">
+        <span id="score-enemy" class="score-value">0</span>
+        <div class="score-meta score-meta-right">
+          <span id="enemy-label" class="score-label">NPC</span>
+          <div id="pips-enemy" class="score-pips" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- クロスヘア -->
+    <div id="crosshair">
+      <div class="ch-arm ch-top"></div>
+      <div class="ch-arm ch-bottom"></div>
+      <div class="ch-arm ch-left"></div>
+      <div class="ch-arm ch-right"></div>
+      <div class="ch-dot"></div>
+      <div id="hit-marker" class="hidden"></div>
+    </div>
+
+    <!-- 跳弾 / 0反射フィードバック & キルバナー -->
+    <div id="feedback-banner" class="hidden"></div>
+    <div id="kill-banner" class="hidden"></div>
+
+    <!-- 左下：マグネットブーツ & プラスチックアーマー計器 -->
+    <div id="hud-bottom-left">
+      <div id="gravity-card" class="hud-card gravity-card">
+        <span class="screw tl"></span><span class="screw tr"></span>
+        <span class="screw bl"></span><span class="screw br"></span>
+
+        <div class="gravity-icon-wrap">
+          <svg class="cd-ring" viewBox="0 0 48 48">
+            <circle class="cd-ring-bg" cx="24" cy="24" r="19" />
+            <circle id="gravity-cd-circle" class="cd-ring-fill" cx="24" cy="24" r="19" />
+          </svg>
+          <div id="gravity-cube" class="gravity-cube">
+            <span id="gravity-dir-arrow">↓</span>
+          </div>
+        </div>
+
+        <div class="gravity-info">
+          <div class="hud-micro-row">
+            <span class="hud-micro">MAGNET BOOTS</span>
+            <kbd>Q</kbd>
+          </div>
+          <div class="gravity-status-row">
+            <span id="gravity-surface-name" class="gravity-surface">FLOOR</span>
+            <span id="gravity-cd-text" class="gravity-ready">READY</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="hp-card" class="hud-card hp-card">
+        <span class="screw tl"></span><span class="screw tr"></span>
+        <span class="screw bl"></span><span class="screw br"></span>
+
+        <div class="hp-header">
+          <div class="hp-title-wrap">
+            <svg class="hud-mini-icon" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10 2L3 5v5c0 4.4 3 7.8 7 8.9 4-1.1 7-4.5 7-8.9V5l-7-3z" />
+            </svg>
+            <span class="hud-micro">PLASTIC ARMOR</span>
+          </div>
+          <div class="hp-num-wrap">
+            <span id="hp-value" class="hp-num">100</span>
+            <span class="hp-max">/100</span>
+          </div>
+        </div>
+
+        <div class="hp-bar-well">
+          <div class="hp-bar-track">
+            <div id="hp-bar-ghost" class="hp-bar-ghost"></div>
+            <div id="hp-bar-fill" class="hp-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右下：リアル光沢カラフルプラスチック・トイガンラック -->
+    <div id="hud-bottom-right" data-active-weapon="0">
+      <!-- 4種カラフルプラスチック・トイガンのフルカラー立体SVG定義 -->
+      <svg class="toygun-svg-defs" aria-hidden="true" width="0" height="0">
+        <defs>
+          <!-- プラスチック円筒・曲面シェーディンググラデーション -->
+          <linearGradient id="pg-blue" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#8ec5ff" />
+            <stop offset="22%" stop-color="#3b8cff" />
+            <stop offset="75%" stop-color="#1964e8" />
+            <stop offset="100%" stop-color="#0f3fa8" />
+          </linearGradient>
+          <linearGradient id="pg-green" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#8ef7b8" />
+            <stop offset="22%" stop-color="#26d96e" />
+            <stop offset="75%" stop-color="#10ad50" />
+            <stop offset="100%" stop-color="#097535" />
+          </linearGradient>
+          <linearGradient id="pg-purple" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#c9a9ff" />
+            <stop offset="22%" stop-color="#8f55ff" />
+            <stop offset="75%" stop-color="#6b2be0" />
+            <stop offset="100%" stop-color="#4815a6" />
+          </linearGradient>
+          <linearGradient id="pg-red" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ff9ead" />
+            <stop offset="22%" stop-color="#ff4b68" />
+            <stop offset="75%" stop-color="#e02243" />
+            <stop offset="100%" stop-color="#9e112a" />
+          </linearGradient>
+          <linearGradient id="pg-yellow" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fff3a1" />
+            <stop offset="25%" stop-color="#ffd438" />
+            <stop offset="78%" stop-color="#f5a800" />
+            <stop offset="100%" stop-color="#c27800" />
+          </linearGradient>
+          <linearGradient id="pg-cyan" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#aef4ff" />
+            <stop offset="25%" stop-color="#2be0ff" />
+            <stop offset="78%" stop-color="#00a8db" />
+            <stop offset="100%" stop-color="#00739e" />
+          </linearGradient>
+          <linearGradient id="pg-lime" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#d8ff8a" />
+            <stop offset="30%" stop-color="#8ce823" />
+            <stop offset="85%" stop-color="#5bb308" />
+            <stop offset="100%" stop-color="#3c7d00" />
+          </linearGradient>
+          <linearGradient id="pg-orange" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffc285" />
+            <stop offset="25%" stop-color="#ff801f" />
+            <stop offset="78%" stop-color="#e65500" />
+            <stop offset="100%" stop-color="#a83800" />
+          </linearGradient>
+          <linearGradient id="pg-white" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffffff" />
+            <stop offset="55%" stop-color="#eef3fa" />
+            <stop offset="100%" stop-color="#c3cee0" />
+          </linearGradient>
+          <linearGradient id="pg-dark" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#51607a" />
+            <stop offset="50%" stop-color="#2e394d" />
+            <stop offset="100%" stop-color="#19202e" />
+          </linearGradient>
+          <linearGradient id="pg-glass" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78" />
+            <stop offset="40%" stop-color="#dff8ff" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="#9ad8f5" stop-opacity="0.45" />
+          </linearGradient>
+
+          <!-- 1. TOY ASSAULT (ブルー×イエロー×ライム＋上部シアンペイントタンク) -->
+          <symbol id="toy-gun-ar" viewBox="0 0 124 64">
+            <!-- ホワイトストック -->
+            <path d="M6 25 C6 22,9 20,13 20 L29 22 L29 38 L12 41 C8 41,6 38,6 34 Z" fill="url(#pg-white)" stroke="#1d2c4a" stroke-width="1.6" />
+            <!-- ダークグリップ -->
+            <path d="M35 35 L46 35 L41 55 C40 58,33 58,32 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+            <!-- ライムマガジン -->
+            <path d="M58 35 L71 35 L76 54 C77 57,68 59,65 55 Z" fill="url(#pg-lime)" stroke="#1f4a08" stroke-width="1.6" />
+            <!-- 上部クリアペイントタンク（シアンインク入り） -->
+            <rect x="46" y="13" width="12" height="5" rx="2" fill="url(#pg-yellow)" stroke="#6e4400" stroke-width="1.3" />
+            <rect x="36" y="3" width="34" height="13" rx="6.5" fill="#00d8ff" />
+            <path d="M37 9 Q45 6,53 9 T69 9 L69 10 C69 13.5,66 16,62.5 16 L43.5 16 C40 16,37 13.5,37 10 Z" fill="#00a6db" />
+            <rect x="36" y="3" width="34" height="13" rx="6.5" fill="url(#pg-glass)" stroke="#1b4d78" stroke-width="1.5" />
+            <rect x="40" y="5" width="22" height="3" rx="1.5" fill="#ffffff" opacity="0.85" />
+            <!-- ホワイトバレル -->
+            <rect x="88" y="23" width="18" height="9" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+            <!-- ブルー光沢メインボディ -->
+            <rect x="25" y="17" width="66" height="21" rx="9.5" fill="url(#pg-blue)" stroke="#0e3178" stroke-width="1.7" />
+            <!-- イエローハンドガード -->
+            <rect x="64" y="21" width="28" height="14" rx="6" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.5" />
+            <!-- プラスチック鏡面ハイライト＆成形ビス -->
+            <rect x="30" y="20" width="32" height="3.5" rx="1.75" fill="#ffffff" opacity="0.65" />
+            <rect x="68" y="23" width="19" height="2.6" rx="1.3" fill="#ffffff" opacity="0.7" />
+            <circle cx="33" cy="31" r="1.7" fill="#0c2b6b" />
+            <circle cx="56" cy="31" r="1.7" fill="#0c2b6b" />
+            <!-- セーフティオレンジ銃口キャップ -->
+            <rect x="104" y="20" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+            <rect x="107" y="22.5" width="8" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
+          </symbol>
+
+          <!-- 2. TOY SMG (ビビッドグリーン×イエロー×シアン＋丸型下部ペイントボトル) -->
+          <symbol id="toy-gun-smg" viewBox="0 0 124 64">
+            <!-- グリップ -->
+            <path d="M32 33 L44 33 L39 54 C38 57,30 57,29 53 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+            <!-- 下部丸型クリアペイントボトル（イエロー＆オレンジペンキ） -->
+            <rect x="59" y="33" width="14" height="6" rx="2" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.4" />
+            <circle cx="66" cy="48" r="12.5" fill="#ffe600" />
+            <path d="M54 49 Q60 46,66 49 T78 49 A12.5 12.5 0 0 1 54 49 Z" fill="#ff9d00" />
+            <circle cx="66" cy="48" r="12.5" fill="url(#pg-glass)" stroke="#1b5436" stroke-width="1.6" />
+            <ellipse cx="61" cy="42" rx="4.5" ry="2.3" transform="rotate(-25 61 42)" fill="#ffffff" opacity="0.85" />
+            <!-- ホワイトショートバレル -->
+            <rect x="84" y="21" width="14" height="9" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+            <!-- エメラルドグリーン丸みボディ -->
+            <rect x="22" y="14" width="66" height="23" rx="11" fill="url(#pg-green)" stroke="#085928" stroke-width="1.7" />
+            <!-- イエロートップレールカバー -->
+            <rect x="30" y="10" width="46" height="9" rx="4.5" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.5" />
+            <!-- 光沢ハイライト＆ビス -->
+            <rect x="34" y="12" width="36" height="2.6" rx="1.3" fill="#ffffff" opacity="0.75" />
+            <rect x="28" y="21" width="48" height="3.2" rx="1.6" fill="#ffffff" opacity="0.52" />
+            <circle cx="31" cy="30" r="1.8" fill="#074d22" />
+            <circle cx="76" cy="30" r="1.8" fill="#074d22" />
+            <!-- オレンジ銃口ノズル -->
+            <rect x="96" y="18" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+            <rect x="99" y="20.5" width="8" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
+          </symbol>
+
+          <!-- 3. TOY SNIPER (パープル×シアン光学スコープ×イエロー＋マゼンタペイントタンク) -->
+          <symbol id="toy-gun-sr" viewBox="0 0 124 64">
+            <!-- イエローストック -->
+            <path d="M3 26 C3 23,6 21,10 21 L26 23 L26 38 L9 41 C5 41,3 38,3 34 Z" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.6" />
+            <!-- グリップ -->
+            <path d="M31 35 L41 35 L37 53 C36 56,29 56,28 52 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+            <!-- 下部マゼンタペンキクリアチューブ -->
+            <rect x="47" y="35" width="26" height="10" rx="5" fill="#ff2e93" />
+            <rect x="47" y="35" width="26" height="10" rx="5" fill="url(#pg-glass)" stroke="#3e127a" stroke-width="1.5" />
+            <rect x="51" y="37" width="17" height="2.4" rx="1.2" fill="#ffffff" opacity="0.8" />
+            <!-- スコープマウント＆シアン大型トイ・スコープ -->
+            <rect x="37" y="13" width="5" height="7" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
+            <rect x="58" y="13" width="5" height="7" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
+            <path d="M29 5 L72 6 L72 14 L29 15 Z" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.6" />
+            <rect x="33" y="7" width="34" height="2.5" rx="1.2" fill="#ffffff" opacity="0.75" />
+            <!-- ホワイトロングバレル -->
+            <rect x="78" y="24" width="29" height="7.5" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+            <!-- パープル光沢レシーバー -->
+            <rect x="22" y="18" width="60" height="19" rx="9" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.7" />
+            <rect x="28" y="21" width="46" height="3.2" rx="1.6" fill="#ffffff" opacity="0.6" />
+            <circle cx="29" cy="31" r="1.7" fill="#2c0b6e" />
+            <circle cx="73" cy="31" r="1.7" fill="#2c0b6e" />
+            <!-- 大型オレンジマズルブレーキ -->
+            <rect x="105" y="20.5" width="16" height="14.5" rx="4" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+            <rect x="108" y="23" width="10" height="2.8" rx="1.4" fill="#ffffff" opacity="0.65" />
+          </symbol>
+
+          <!-- 4. TOY PISTOL (コーラルレッド×レモンイエロー×シアングリップ＋上部ミニカプセル) -->
+          <symbol id="toy-gun-pistol" viewBox="0 0 124 64">
+            <!-- シアン光沢グリップ -->
+            <path d="M36 33 L53 33 L46 56 C45 59,33 59,32 54 Z" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.7" />
+            <path d="M38 38 L42 38 L38 52 L35 52 Z" fill="#ffffff" opacity="0.5" />
+            <!-- トリガーガード -->
+            <path d="M51 35 L64 35 C65 43,59 45,50 44" fill="none" stroke="#f5a800" stroke-width="3.2" stroke-linecap="round" />
+            <!-- 上部ミニ球体ペイントカプセル -->
+            <circle cx="56" cy="11" r="8" fill="#00e5ff" />
+            <circle cx="56" cy="11" r="8" fill="url(#pg-glass)" stroke="#801329" stroke-width="1.5" />
+            <ellipse cx="53.5" cy="8" rx="3" ry="1.6" transform="rotate(-22 53.5 8)" fill="#ffffff" opacity="0.88" />
+            <!-- コーラルレッド丸みスライドボディ -->
+            <rect x="28" y="15" width="58" height="22" rx="10.5" fill="url(#pg-red)" stroke="#7a0c22" stroke-width="1.7" />
+            <!-- イエロートップリブ -->
+            <rect x="35" y="15" width="42" height="7.5" rx="3.75" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.4" />
+            <rect x="39" y="16.8" width="33" height="2.3" rx="1.15" fill="#ffffff" opacity="0.78" />
+            <rect x="34" y="25" width="43" height="3" rx="1.5" fill="#ffffff" opacity="0.48" />
+            <circle cx="36" cy="31" r="1.7" fill="#6e091d" />
+            <circle cx="76" cy="31" r="1.7" fill="#6e091d" />
+            <!-- オレンジ銃口ノズル -->
+            <rect x="84" y="18.5" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+            <rect x="87" y="21" width="8" height="2.8" rx="1.4" fill="#ffffff" opacity="0.68" />
+          </symbol>
+        </defs>
+      </svg>
+
+      <!-- 現在装備中のカラフル光沢プラスチック・トイガンカプセル -->
+      <div id="weapon-info-card" class="weapon-info-top">
+        <div class="weapon-preview-window" aria-hidden="true">
+          <svg class="active-gun-svg" viewBox="0 0 124 64">
+            <use id="active-weapon-use" href="#toy-gun-ar" />
+          </svg>
+        </div>
+        <div class="weapon-title-col">
+          <span class="weapon-sub-tag">PAINTBALL BLASTER</span>
+          <span id="weapon-name" class="weapon-title">TOY ASSAULT</span>
+        </div>
+        <span id="weapon-bounce-badge" class="bounce-badge">MAX 3 BOUNCE</span>
+      </div>
+
+      <!-- 4連ブリスターパック・カラフルプラスチック武器スロット -->
+      <div class="weapon-slots" id="weapon-slots">
+        <div class="w-slot active" data-slot="0">
+          <div class="w-slot-top">
+            <kbd>1</kbd>
+            <span class="w-bounces" title="Max 3 Bounces"><i></i><i></i><i></i></span>
+          </div>
+          <div class="w-blister">
+            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
+              <use href="#toy-gun-ar" />
+            </svg>
+          </div>
+          <span class="w-label">AR</span>
+        </div>
+
+        <div class="w-slot" data-slot="1">
+          <div class="w-slot-top">
+            <kbd>2</kbd>
+            <span class="w-bounces" title="Max 2 Bounces"><i></i><i></i></span>
+          </div>
+          <div class="w-blister">
+            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
+              <use href="#toy-gun-smg" />
+            </svg>
+          </div>
+          <span class="w-label">SMG</span>
+        </div>
+
+        <div class="w-slot" data-slot="2">
+          <div class="w-slot-top">
+            <kbd>3</kbd>
+            <span class="w-bounces" title="Max 5 Bounces"><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="w-blister">
+            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
+              <use href="#toy-gun-sr" />
+            </svg>
+          </div>
+          <span class="w-label">SR</span>
+        </div>
+
+        <div class="w-slot" data-slot="3">
+          <div class="w-slot-top">
+            <kbd>4</kbd>
+            <span class="w-bounces" title="Max 4 Bounces"><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="w-blister">
+            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
+              <use href="#toy-gun-pistol" />
+            </svg>
+          </div>
+          <span class="w-label">PISTOL</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ポインターロック復帰ヒント -->
+    <div id="resume-hint" class="hidden">
+      <div class="resume-pill">
+        <span class="resume-dot"></span>
+        画面クリックで操作に戻る <span class="resume-sep">/</span> <kbd>ESC</kbd> ポーズ
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== タイトル / メニュー（コレクターズ・トイパッケージ） ==================== -->
+  <div id="menu-overlay">
+    <div class="menu-panel">
+      <!-- パッケージ上部のフック穴＆シリーズタグ -->
+      <div class="pkg-top-bar">
+        <span class="pkg-series">SERIES 01 // COLLECTOR EDITION</span>
+        <div class="pkg-hanger" aria-hidden="true"></div>
+        <span class="pkg-age">MAGNETIC 1V1 FPS</span>
+      </div>
+
+      <!-- ブランドヘッダー -->
+      <div class="brand-header">
+        <h1 class="brand-title">
+          <span class="title-ricochet">RICOCHET</span>
+          <span class="title-slash" aria-hidden="true">
+            <svg viewBox="0 0 36 36">
+              <path d="M4 28 L18 8 L32 20" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="18" cy="8" r="4.5" fill="#25d9ff" />
+            </svg>
+          </span>
+          <span class="title-blocks" aria-label="TOYBOX">
+            <i>T</i><i>O</i><i>Y</i><i>B</i><i>O</i><i>X</i>
+          </span>
+        </h1>
+
+        <p class="brand-sub">
+          直接命中は<strong>ダメージ 0</strong>。積み木や鏡で弾を跳ね返し、マグネットブーツで壁・天井を駆け回れ！
+        </p>
+
+        <!-- 跳弾ダメージ段階チップ（ひと目でルールが分かるLEDストリップ） -->
+        <div class="rule-strip" aria-label="跳弾ダメージルール">
+          <div class="rule-chip chip-zero">
+            <span class="chip-dot"></span>
+            <span class="chip-k">0反射</span>
+            <span class="chip-v">0 DMG</span>
+          </div>
+          <span class="rule-arrow">▸</span>
+          <div class="rule-chip chip-b1">
+            <span class="chip-dot"></span>
+            <span class="chip-k">1反射</span>
+            <span class="chip-v">HIT!</span>
+          </div>
+          <span class="rule-arrow">▸</span>
+          <div class="rule-chip chip-b2">
+            <span class="chip-dot"></span>
+            <span class="chip-k">2反射</span>
+            <span class="chip-v">1.5x</span>
+          </div>
+          <span class="rule-arrow">▸</span>
+          <div class="rule-chip chip-b3">
+            <span class="chip-dot"></span>
+            <span class="chip-k">3反射+</span>
+            <span class="chip-v">2.0x</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- メインモード選択 -->
+      <div id="menu-home" class="menu-section">
+        <div class="mode-block">
+          <div class="section-head">
+            <span class="section-label">VS NPC BATTLE</span>
+            <span class="section-pill">先に 5 キルで勝利</span>
+          </div>
+
+          <div class="difficulty-row">
+            <button class="btn btn-diff" data-diff="easy">
+              <div class="diff-top">
+                <span class="diff-stars" aria-hidden="true">★☆☆</span>
+                <span class="diff-tag">ROOKIE</span>
+              </div>
+              <span class="diff-name">EASY</span>
+              <span class="diff-desc">1反射中心・入門向け</span>
+            </button>
+
+            <button class="btn btn-diff" data-diff="normal">
+              <div class="diff-top">
+                <span class="diff-stars" aria-hidden="true">★★☆</span>
+                <span class="diff-tag">STANDARD</span>
+              </div>
+              <span class="diff-name">NORMAL</span>
+              <span class="diff-desc">1〜2反射＋壁・遮蔽戦術</span>
+            </button>
+
+            <button class="btn btn-diff" data-diff="hard">
+              <div class="diff-top">
+                <span class="diff-stars" aria-hidden="true">★★★</span>
+                <span class="diff-tag">ACE</span>
+              </div>
+              <span class="diff-name">HARD</span>
+              <span class="diff-desc">精密2反射＋高速重力展開</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="mode-block">
+          <div class="section-head">
+            <span class="section-label">MULTIPLAYER &amp; SANDBOX</span>
+            <span class="section-pill">PeerJS P2P</span>
+          </div>
+
+          <div class="online-row">
+            <button id="btn-open-online" class="btn btn-accent btn-feature">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/>
+              </svg>
+              <span class="btn-text-col">
+                <span class="btn-main-txt">オンライン 1v1 ロビー</span>
+                <span class="btn-sub-txt">部屋コードで友達と対戦</span>
+              </span>
+            </button>
+
+            <button id="btn-practice" class="btn btn-ghost btn-feature">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm-5-9h10v2H7z"/>
+              </svg>
+              <span class="btn-text-col">
+                <span class="btn-main-txt">フリー探索＆跳弾テスト</span>
+                <span class="btn-sub-txt">ダミー相手に反射＆重力練習</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="controls-tray">
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>WASD</kbd></span><span>移動</span></div>
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>Shift</kbd></span><span>走り</span></div>
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>Ctrl</kbd></span><span>しゃがみ</span></div>
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>Space</kbd></span><span>ジャンプ</span></div>
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>Q</kbd></span><span>重力反転</span></div>
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>左クリック</kbd></span><span>射撃</span></div>
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>右クリック</kbd></span><span>SRスコープ</span></div>
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>1</kbd>〜<kbd>4</kbd></span><span>武器切替</span></div>
+        </div>
+      </div>
+
+      <!-- オンラインロビー -->
+      <div id="menu-online" class="menu-section hidden">
+        <div class="section-head">
+          <span class="section-label">ONLINE 1V1 LOBBY</span>
+          <span class="section-pill">PeerJS 部屋コード接続</span>
+        </div>
+
+        <div class="online-cards">
+          <div class="online-card card-host">
+            <div class="team-pill pill-blue">BLUE FIGURE // HOST</div>
+            <h3>部屋を作る</h3>
+            <p class="small-note">6桁の部屋コードを発行して対戦相手に共有します。</p>
+            <button id="btn-host-room" class="btn primary">部屋コードを発行</button>
+            <div id="host-code-box" class="code-box hidden">
+              <span id="host-code-value">------</span>
+              <button id="btn-copy-code" class="btn-mini">コピー</button>
+            </div>
+          </div>
+
+          <div class="online-card card-guest">
+            <div class="team-pill pill-red">RED FIGURE // GUEST</div>
+            <h3>部屋に参加</h3>
+            <p class="small-note">ホストから受け取った6桁コードを入力して開始します。</p>
+            <div class="join-row">
+              <input id="join-code-input" type="text" maxlength="6" placeholder="AB12CD" autocomplete="off" />
+              <button id="btn-join-room" class="btn btn-accent">参加</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="online-status" class="online-status">待機中…</div>
+
+        <div class="menu-footer-row">
+          <button id="btn-online-back" class="btn btn-ghost">← モード選択へ戻る</button>
+        </div>
+      </div>
+
+      <!-- ポーズメニュー -->
+      <div id="menu-pause" class="menu-section hidden">
+        <div class="section-head">
+          <span class="section-label">GAME PAUSED</span>
+          <span class="section-pill">MATCH IN PROGRESS</span>
+        </div>
+        <div class="pause-actions">
+          <button id="btn-resume-game" class="btn primary">ゲームに戻る</button>
+          <button id="btn-restart-match" class="btn btn-accent">最初からリマッチ</button>
+          <button id="btn-back-title" class="btn btn-ghost">タイトル画面へ戻る</button>
+        </div>
+      </div>
+
+      <!-- 勝敗リザルト -->
+      <div id="menu-result" class="menu-section hidden">
+        <div class="result-card-inner">
+          <div id="result-badge" class="result-badge">VICTORY!</div>
+          <div id="result-score" class="result-score">5 - 2</div>
+          <p id="result-detail" class="small-note"></p>
+        </div>
+        <div class="pause-actions">
+          <button id="btn-result-rematch" class="btn primary">もう1戦リマッチ！</button>
+          <button id="btn-result-title" class="btn btn-ghost">タイトル画面へ戻る</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
