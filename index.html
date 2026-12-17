@@ -137,6 +137,11 @@
             <span id="gravity-surface-name" class="gravity-surface">FLOOR</span>
             <span id="gravity-cd-text" class="gravity-ready">READY</span>
           </div>
+          <div class="dodge-mini-row">
+            <span class="dodge-mini-label">DODGE <kbd>E</kbd></span>
+            <div class="dodge-mini-track"><div id="dodge-bar-fill" class="dodge-mini-fill"></div></div>
+            <span id="dodge-cd-text" class="dodge-mini-state">READY</span>
+          </div>
         </div>
       </div>
 
@@ -483,6 +488,24 @@
 
       <!-- メインモード選択 -->
       <div id="menu-home" class="menu-section">
+        <!-- ステージ切替：広大な夢のおもちゃ王国 / クラシック子供部屋 -->
+        <div class="mode-block">
+          <div class="section-head">
+            <span class="section-label">ARENA STAGE</span>
+            <span class="section-pill">ナワバリに最適な広大フィールド</span>
+          </div>
+          <div class="rule-switch-row">
+            <button type="button" class="btn btn-stage active" data-stage="dreamland">
+              <span class="rule-btn-title">DREAM TOYLAND（広大・夢のおもちゃ王国）</span>
+              <span class="rule-btn-desc">約3.6倍の広さ！お城・虹の橋・おもちゃ列車・雲の足場</span>
+            </button>
+            <button type="button" class="btn btn-stage" data-stage="toybox">
+              <span class="rule-btn-title">TOYBOX ROOM（標準・子供部屋）</span>
+              <span class="rule-btn-desc">近〜中距離の高速跳弾バトル向け</span>
+            </button>
+          </div>
+        </div>
+
         <!-- ルール切替：5キル対戦 / スプラトゥーン風ナワバリバトル -->
         <div class="mode-block">
           <div class="section-head">
@@ -490,11 +513,11 @@
             <span class="section-pill">パステルインク＆全身同色バトル</span>
           </div>
           <div class="rule-switch-row">
-            <button type="button" class="btn btn-rule active" data-rule="kill">
+            <button type="button" class="btn btn-rule" data-rule="kill">
               <span class="rule-btn-title">5キル対戦（KILL BATTLE）</span>
               <span class="rule-btn-desc">先に5キルで勝利・跳弾オンリー対決</span>
             </button>
-            <button type="button" class="btn btn-rule" data-rule="turf">
+            <button type="button" class="btn btn-rule active" data-rule="turf">
               <span class="rule-btn-title">ナワバリバトル（TURF WAR）</span>
               <span class="rule-btn-desc">90秒で床・壁・おもちゃを多く塗った方が勝ち！</span>
             </button>
@@ -504,7 +527,7 @@
         <div class="mode-block">
           <div class="section-head">
             <span class="section-label">VS NPC BATTLE</span>
-            <span id="home-rule-pill" class="section-pill">先に 5 キルで勝利</span>
+            <span id="home-rule-pill" class="section-pill">90秒で多く塗った方が勝利！</span>
           </div>
 
           <div class="difficulty-row">
@@ -572,6 +595,7 @@
           <div class="ctrl-item"><span class="ctrl-keys"><kbd>Ctrl</kbd></span><span>しゃがみ</span></div>
           <div class="ctrl-item"><span class="ctrl-keys"><kbd>Space</kbd></span><span>ジャンプ</span></div>
           <div class="ctrl-item"><span class="ctrl-keys"><kbd>Q</kbd></span><span>重力反転</span></div>
+          <div class="ctrl-item"><span class="ctrl-keys"><kbd>E</kbd></span><span>弾よけステップ</span></div>
           <div class="ctrl-item"><span class="ctrl-keys"><kbd>左クリック</kbd></span><span>射撃</span></div>
           <div class="ctrl-item"><span class="ctrl-keys"><kbd>右クリック</kbd></span><span>SRスコープ</span></div>
           <div class="ctrl-item"><span class="ctrl-keys"><kbd>1</kbd>〜<kbd>4</kbd></span><span>武器切替</span></div>

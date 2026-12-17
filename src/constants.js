@@ -1,8 +1,40 @@
+// 現在のアクティブステージ寸法（ステージ切替時に同期更新）
 export const ARENA = {
-  WIDTH: 44,   // X: -22 .. +22 (おもちゃ視点で巨大な子供部屋)
-  HEIGHT: 24,  // Y: 0 .. 24
-  DEPTH: 44,   // Z: -22 .. +22
+  WIDTH: 84,
+  HEIGHT: 34,
+  DEPTH: 84,
 };
+
+export const STAGES = {
+  dreamland: {
+    id: 'dreamland',
+    name: 'DREAM TOYLAND',
+    jpName: '夢のおもちゃ王国（広大）',
+    desc: '約3.6倍の広さ！お城・虹の橋・おもちゃ列車・雲の足場',
+    width: 84,
+    height: 34,
+    depth: 84,
+    paintScale: 1.22,
+  },
+  toybox: {
+    id: 'toybox',
+    name: 'TOYBOX ROOM',
+    jpName: '子供部屋アリーナ（標準）',
+    desc: '近〜中距離の高速跳弾向けクラシック子供部屋',
+    width: 44,
+    height: 24,
+    depth: 44,
+    paintScale: 1.0,
+  },
+};
+
+export function setActiveArenaBounds(stageId) {
+  const st = STAGES[stageId] || STAGES.dreamland;
+  ARENA.WIDTH = st.width;
+  ARENA.HEIGHT = st.height;
+  ARENA.DEPTH = st.depth;
+  return st;
+}
 
 export const PLAYER_CFG = {
   STAND_HEIGHT: 1.85,
@@ -16,7 +48,7 @@ export const PLAYER_CFG = {
   JUMP_SPEED: 8.6,
   GRAVITY: 21.5,
   GRAVITY_COOLDOWN: 4.0,
-  GRAVITY_MAX_RANGE: 42.0,
+  GRAVITY_MAX_RANGE: 82.0,
   MAX_HP: 100,
   WIN_SCORE: 5,
 };

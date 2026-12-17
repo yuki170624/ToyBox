@@ -22,9 +22,10 @@ export class ArenaPaintManager {
     this.scene.add(this.group);
 
     this.splats = [];          // { mesh, ownsGeo }
-    this.maxSplats = 520;      // 十分な塗り表現＋60fps維持
+    this.maxSplats = 950;      // 広大ナワバリバトル対応（共有平面＋キャッシュマテリアルで軽快）
     this._seq = 0;
     this._matCache = new Map();
+    this.paintScale = 1.0;
 
     // 塗り面積計測用 3D表面セルマップ（上書き対応）
     this.cellSize = 0.65;
@@ -122,7 +123,7 @@ export class ArenaPaintManager {
     this._seq += 1;
     const variantIdx = this._seq % 4;
     const mat = this._getWetPaintMat(colorHex, variantIdx);
-    const size = diameter * (0.9 + Math.random() * 0.24);
+    const size = diameter * this.paintScale * (0.9 + Math.random() * 0.24);
 
     // 塗り面積グリッド更新（上書き対応）
     this._recordSurfaceCells(point, normal, size, ownerId);

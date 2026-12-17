@@ -105,6 +105,9 @@ export class ActionFigure {
       landImpact: 0,
       recoil: 0,
       airTime: 0,
+      dodge: 0,
+      dodgeX: 0,
+      dodgeZ: 0,
     };
 
     this.currentWeaponId = 'ar';
@@ -451,6 +454,9 @@ export class ActionFigure {
     a.velF = THREE.MathUtils.lerp(a.velF, state.velF || 0, k);
     a.velR = THREE.MathUtils.lerp(a.velR, state.velR || 0, k);
     a.recoil = Math.max(0, a.recoil - dt * 2.2);
+    a.dodge = THREE.MathUtils.lerp(a.dodge, state.dodgeAmount || 0, 1 - Math.exp(-22 * dt));
+    a.dodgeX = THREE.MathUtils.lerp(a.dodgeX, state.dodgeDirX || 0, 1 - Math.exp(-18 * dt));
+    a.dodgeZ = THREE.MathUtils.lerp(a.dodgeZ, state.dodgeDirZ || 0, 1 - Math.exp(-18 * dt));
 
     const grounded = state.grounded !== false;
     if (grounded && !a.wasGrounded && a.airTime > 0.14) {
@@ -474,42 +480,54 @@ export class ActionFigure {
 
     const crouch = a.crouch;
     const land = a.landImpact;
+    const dodge = a.dodge;
 
-    // 1. 骨盤高さ（2.6頭身プロポーションに合わせてぷにっと可愛くしゃがむ・弾む）
+    // 1. 骨盤高さ（しゃがみ＋着地衝撃＋弾よけ時の素早い低い身をかがめ姿勢）
     const walkBob = grounded ? Math.abs(Math.sin(a.walkPhase)) * 0.05 * Math.min(1, speedNorm) : 0;
-    const basePelvisY = 0.62 - crouch * 0.26 - land * 0.14 + walkBob;
+    const basePelvisY = 0.62 - crouch * 0.26 - land * 0.14 - dodge * 0.24 + walkBob * (1 - dodge);
     this.pelvis.position.y = basePelvisY;
-    this.pelvis.position.z = crouch * 0.05;
+    this.pelvis.position.z = crouch * 0.05 - dodge * a.dodgeZ * 0.14;
 
-    const tiltForward = THREE.MathUtils.clamp(-a.velF * 0.02, -0.2, 0.2) - crouch * 0.24 - land * 0.14;
-    const tiltSide = THREE.MathUtils.clamp(-a.velR * 0.024, -0.16, 0.16);
-    this.pelvis.rotation.z = tiltSide * 0.55;
-    this.pelvis.rotation.x = land * 0.1;
+    // 移動傾き＋弾よけのダイナミックな横っ飛び／前傾ダイブ傾斜
+    const tiltForward = THREE.MathUtils.clamp(-a.velF * 0.02, -0.2, 0.2)
+      - crouch * 0.24
+      - land * 0.14
+      - dodge * a.dodgeZ * 0.62;
+    const tiltSide = THREE.MathUtils.clamp(-a.velR * 0.024, -0.16, 0.16)
+      - dodge * a.dodgeX * 0.72;
+    this.pelvis.rotation.z = tiltSide * 0.72;
+    this.pelvis.rotation.x = land * 0.1 - dodge * a.dodgeZ * 0.35;
 
-    // 2. 腰・胸・大きな丸頭（エイムPitch連動）
+    // 2. 腰・胸・大きな丸頭（エイムPitch連動＋弾よけ時の頭を伏せる回避モーション）
     const aimPitch = THREE.MathUtils.clamp(a.pitch, -1.2, 1.2);
-    this.waist.rotation.x = tiltForward * 0.6 + aimPitch * 0.2;
-    this.waist.rotation.z = tiltSide * 0.4;
+    this.waist.rotation.x = tiltForward * 0.65 + aimPitch * 0.2;
+    this.waist.rotation.z = tiltSide * 0.48;
 
-    this.chest.rotation.x = aimPitch * 0.34 + a.recoil * 0.16;
-    this.chest.rotation.y = THREE.MathUtils.lerp(this.chest.rotation.y, 0.12, k);
+    this.chest.rotation.x = aimPitch * 0.34 + a.recoil * 0.16 - dodge * 0.24;
+    this.chest.rotation.y = THREE.MathUtils.lerp(this.chest.rotation.y, 0.12 + dodge * a.dodgeX * 0.35, k);
 
-    this.neck.rotation.x = aimPitch * 0.36 - tiltForward * 0.3;
-    this.neck.rotation.y = -0.12;
+    this.neck.rotation.x = aimPitch * 0.36 - tiltForward * 0.3 + dodge * 0.22;
+    this.neck.rotation.y = -0.12 - dodge * a.dodgeX * 0.25;
 
-    // 3. ぷっくり丸い両腕（トイガンを構える＋エイム連動）
-    const armAimX = Math.PI * 0.42 + aimPitch * 0.45 + a.recoil * 0.42;
-    this.armR.shoulder.rotation.set(armAimX, -0.06, -0.14);
-    this.armR.elbow.rotation.set(0.22 - a.recoil * 0.25, 0, 0);
+    // 3. ぷっくり丸い両腕（トイガンを構える＋弾よけ時の素早いバランス振り）
+    const armAimX = Math.PI * 0.42 + aimPitch * 0.45 + a.recoil * 0.42 - dodge * 0.18;
+    this.armR.shoulder.rotation.set(armAimX, -0.06, -0.14 - dodge * a.dodgeX * 0.28);
+    this.armR.elbow.rotation.set(0.22 - a.recoil * 0.25 + dodge * 0.35, 0, 0);
     this.armR.wrist.rotation.set(-0.1, 0, 0);
 
-    // 左腕はトイガン側面をちょこんと添えて支える（静止時は画像のような自然な丸みシルエット）
-    this.armL.shoulder.rotation.set(armAimX - 0.16, 0.36, -0.28);
-    this.armL.elbow.rotation.set(0.45, -0.15, 0);
+    this.armL.shoulder.rotation.set(armAimX - 0.16, 0.36, -0.28 - dodge * a.dodgeX * 0.45);
+    this.armL.elbow.rotation.set(0.45 + dodge * 0.35, -0.15, 0);
     this.armL.wrist.rotation.set(0, 0, 0);
 
-    // 4. ぷっくり両脚（画像と同じく少しハの字の立ち姿＋よちよち軽快な脚運び＋しゃがみ屈曲）
-    if (!grounded) {
+    // 4. ぷっくり両脚（弾よけ横っ飛び／スライディングステップ・空中・歩行・しゃがみ）
+    if (dodge > 0.25) {
+      // 弾よけ高速ステップ：踏み込み脚を大きく曲げ、蹴り脚を伸ばすダイナミックな回避ポーズ
+      const sideSign = Math.abs(a.dodgeX) > 0.1 ? Math.sign(a.dodgeX) : 1;
+      this.legL.hip.rotation.set(0.68 - a.dodgeZ * 0.45, 0, -0.35 * sideSign - 0.12);
+      this.legL.knee.rotation.set(-1.15 * (sideSign < 0 ? 1.0 : 0.45), 0, 0);
+      this.legR.hip.rotation.set(0.68 + a.dodgeZ * 0.45, 0, -0.35 * sideSign + 0.12);
+      this.legR.knee.rotation.set(-1.15 * (sideSign > 0 ? 1.0 : 0.45), 0, 0);
+    } else if (!grounded) {
       this.legL.hip.rotation.set(0.48, 0, -0.1);
       this.legL.knee.rotation.set(-0.75, 0, 0);
       this.legR.hip.rotation.set(0.22, 0, 0.1);

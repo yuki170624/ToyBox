@@ -72,6 +72,11 @@ export class NpcFighter {
     this.gameRule = 'kill'; // 'kill' | 'turf'
     this._turfSweep = 0;
     this._isPaintingShot = false;
+    this.dodgeTimer = 0;
+    this.dodgeCooldown = 0;
+    this.dodgeDirWorld = new THREE.Vector3();
+    this.dodgeDirX = 0;
+    this.dodgeDirZ = 0;
   }
 
   setGameRule(rule) {
@@ -103,6 +108,10 @@ export class NpcFighter {
     this.underFireTimer = 0;
     this.coverHoldTimer = 0;
     this.gravityActionTimer = 3.5;
+    this.dodgeTimer = 0;
+    this.dodgeCooldown = 0;
+    this.dodgeDirX = 0;
+    this.dodgeDirZ = 0;
     this.cachedShotDir = null;
     this.weaponIndex = 0;
     this.figure.clearPaint();
@@ -114,10 +123,31 @@ export class NpcFighter {
   notifyDamaged() {
     this.underFireTimer = 2.6;
     this.strafeDir *= -1;
-    // 被弾したらしゃがみ回避や遮蔽潜伏を検討
+    // 被弾したら素早く横っ飛びで弾よけステップを発動！
+    if (this.dodgeCooldown <= 0 && Math.random() < (this.diffKey === 'hard' ? 0.85 : this.diffKey === 'normal' ? 0.58 : 0.3)) {
+      this._triggerDodge(this.strafeDir, 0);
+    }
     if (Math.random() < this.cfg.crouchChance) {
       this.coverHoldTimer = 1.4 + Math.random() * 1.1;
     }
+  }
+
+  _triggerDodge(localX, localZ) {
+    const yawQ = _q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    const bodyRot = _q2.copy(this.targetBasisQuat).multiply(yawQ);
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(bodyRot).normalize();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(bodyRot).normalize();
+    const len = Math.hypot(localX, localZ) || 1;
+    this.dodgeDirX = localX / len;
+    this.dodgeDirZ = localZ / len;
+    this.dodgeDirWorld
+      .set(0, 0, 0)
+      .addScaledVector(forward, this.dodgeDirZ)
+      .addScaledVector(right, this.dodgeDirX)
+      .normalize();
+    this.dodgeTimer = 0.28;
+    this.dodgeCooldown = this.diffKey === 'hard' ? 1.8 : this.diffKey === 'normal' ? 2.6 : 3.8;
+    sound.playDodge(10);
   }
 
   getEyePosition(out = new THREE.Vector3()) {
@@ -351,12 +381,34 @@ export class NpcFighter {
     this.figure.root.quaternion.copy(this.basisQuat).multiply(yawQ);
   }
 
-  update(dt, arena, playerInfo, onShoot, onLand, onGravityShift) {
+  update(dt, arena, playerInfo, onShoot, onLand, onGravityShift, incomingProjectiles = []) {
     if (!this.alive) return;
 
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.gravityCooldown = Math.max(0, this.gravityCooldown - dt);
+    this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
     this.underFireTimer = Math.max(0, this.underFireTimer - dt);
+
+    // 飛来する危険な跳弾を検知したら素早く横っ飛びで弾よけ！
+    if (this.dodgeCooldown <= 0 && this.dodgeTimer <= 0 && incomingProjectiles.length > 0) {
+      const myCenter = this.footPos.clone().addScaledVector(this.up, 0.9);
+      const reactChance = this.diffKey === 'hard' ? 0.85 : this.diffKey === 'normal' ? 0.55 : 0.25;
+      for (let i = 0; i < incomingProjectiles.length; i++) {
+        const proj = incomingProjectiles[i];
+        if (proj.ownerId !== 'player' || proj.bounces < 1) continue;
+        const toMe = myCenter.clone().sub(proj.pos);
+        const dist = toMe.length();
+        if (dist < 7.5 && dist > 0.5 && toMe.dot(proj.dir) > dist * 0.72) {
+          if (Math.random() < reactChance) {
+            this._triggerDodge(Math.random() < 0.5 ? -1 : 1, 0);
+          } else {
+            this.dodgeCooldown = 0.6;
+          }
+          break;
+        }
+      }
+    }
     this.coverHoldTimer = Math.max(0, this.coverHoldTimer - dt);
     this.gravityActionTimer = Math.max(0, this.gravityActionTimer - dt);
     this.thinkTimer -= dt;
@@ -464,7 +516,12 @@ export class NpcFighter {
 
     const upSpeed = this.velocity.dot(this.up);
     const horizVel = this.velocity.clone().addScaledVector(this.up, -upSpeed);
-    horizVel.lerp(wishDir.multiplyScalar(baseSpeed), 1 - Math.exp(-(this.grounded ? 10 : 3.5) * dt));
+    if (this.dodgeTimer > 0) {
+      const burst = 14.0 + (this.dodgeTimer / 0.28) * 10.0;
+      horizVel.copy(this.dodgeDirWorld).multiplyScalar(burst);
+    } else {
+      horizVel.lerp(wishDir.multiplyScalar(baseSpeed), 1 - Math.exp(-(this.grounded ? 10 : 3.5) * dt));
+    }
 
     let nextUpSpeed = upSpeed - PLAYER_CFG.GRAVITY * dt;
     // たまに障害物越え・回避ジャンプ
@@ -474,7 +531,7 @@ export class NpcFighter {
     }
 
     this.velocity.copy(horizVel).addScaledVector(this.up, nextUpSpeed);
-    const curHeight = this.crouching ? PLAYER_CFG.CROUCH_HEIGHT : PLAYER_CFG.STAND_HEIGHT;
+    const curHeight = (this.crouching || this.dodgeTimer > 0) ? PLAYER_CFG.CROUCH_HEIGHT : PLAYER_CFG.STAND_HEIGHT;
     const prevGrounded = this.grounded;
     this.grounded = moveWithCollisions(
       this.footPos,
@@ -500,6 +557,9 @@ export class NpcFighter {
       crouchTarget: this.crouching,
       pitch: this.pitch,
       grounded: this.grounded,
+      dodgeAmount: this.dodgeTimer > 0 ? Math.min(1, this.dodgeTimer / 0.24) : 0,
+      dodgeDirX: this.dodgeDirX,
+      dodgeDirZ: this.dodgeDirZ,
       dt,
     });
 

@@ -268,6 +268,48 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.13);
   }
+
+  // 弾よけ高速ステップ／ドッジの風切りスライド音
+  playDodge(distance = 0) {
+    if (!this.ensure()) return;
+    const vol = Math.max(0.1, 0.85 / (1.0 + distance * 0.08));
+    const now = this.ctx.currentTime;
+
+    // 軽快な風切りノイズスイープ
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(650, now);
+    filter.frequency.exponentialRampToValueAtTime(2400, now + 0.09);
+    filter.frequency.exponentialRampToValueAtTime(520, now + 0.22);
+    filter.Q.value = 1.6;
+
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.32 * vol, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.master);
+    noise.start(now);
+    noise.stop(now + 0.24);
+
+    // シュパッというトイ・ブースト音
+    const osc = this.ctx.createOscillator();
+    const oGain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(620, now + 0.11);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.2);
+    oGain.gain.setValueAtTime(0.18 * vol, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+
+    osc.connect(oGain);
+    oGain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
 }
 
 export const sound = new SoundEngine();

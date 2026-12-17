@@ -38,6 +38,8 @@ export class HudManager {
     this.gravitySurface = document.getElementById('gravity-surface-name');
     this.gravityCdText = document.getElementById('gravity-cd-text');
     this.gravityCdCircle = document.getElementById('gravity-cd-circle');
+    this.dodgeBarFill = document.getElementById('dodge-bar-fill');
+    this.dodgeCdText = document.getElementById('dodge-cd-text');
 
     this.hudBottomRight = document.getElementById('hud-bottom-right');
     this.weaponInfoCard = document.getElementById('weapon-info-card');
@@ -225,6 +227,15 @@ export class HudManager {
       this.gravityCdText.classList.add('cooling');
     }
     this._wasCooling = isCooling;
+  }
+
+  setDodge(cooldownRemaining, maxCooldown = 1.4) {
+    if (!this.dodgeBarFill || !this.dodgeCdText) return;
+    const readyRatio = Math.max(0, Math.min(1, 1 - cooldownRemaining / maxCooldown));
+    this.dodgeBarFill.style.width = `${readyRatio * 100}%`;
+    const cooling = cooldownRemaining > 0.03;
+    this.dodgeCdText.textContent = cooling ? `${cooldownRemaining.toFixed(1)}s` : 'READY';
+    this.dodgeCdText.classList.toggle('cooling', cooling);
   }
 
   setWeapon(slotIndex) {

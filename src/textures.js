@@ -501,3 +501,206 @@ export function getPaintSplatVariant(index = 0) {
   const i = Math.abs(Math.floor(index)) % _splatVariantsCache.length;
   return _splatVariantsCache[i];
 }
+
+// 10. 夢のおもちゃ王国：パステル＆白木のドリームプレイタイル床＋ラフネス
+export function createDreamFloorTextures() {
+  const c = makeCanvas(512, 512);
+  const ctx = c.getContext('2d');
+  const rc = makeCanvas(512, 512);
+  const rctx = rc.getContext('2d');
+
+  ctx.fillStyle = '#faf4e8';
+  ctx.fillRect(0, 0, 512, 512);
+  rctx.fillStyle = '#686868';
+  rctx.fillRect(0, 0, 512, 512);
+
+  const tiles = [
+    ['#fdf7ec', '#eef6ff'],
+    ['#fff1f5', '#f3fbf6'],
+  ];
+  const cell = 256;
+  for (let r = 0; r < 2; r++) {
+    for (let col = 0; col < 2; col++) {
+      const x = col * cell;
+      const y = r * cell;
+      ctx.fillStyle = tiles[r][col];
+      ctx.fillRect(x, y, cell, cell);
+
+      // 柔らかいタイルの面取り内枠
+      ctx.strokeStyle = 'rgba(180, 170, 155, 0.25)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 8, y + 8, cell - 16, cell - 16);
+
+      // 中央に控えめなパステル星
+      ctx.fillStyle = (r + col) % 2 === 0 ? 'rgba(255, 212, 110, 0.34)' : 'rgba(150, 210, 255, 0.3)';
+      const cx = x + cell / 2;
+      const cy = y + cell / 2;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? 22 : 10;
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        const px = cx + Math.cos(a) * rad;
+        const py = cy + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // 目地ラフネス
+      rctx.fillStyle = '#d4d4d4';
+      rctx.fillRect(x, y, cell, 4);
+      rctx.fillRect(x, y, 4, cell);
+    }
+  }
+
+  return {
+    map: finalizeTex(c, 12, 12, true),
+    roughnessMap: finalizeTex(rc, 12, 12, false),
+  };
+}
+
+// 11. 夢のおもちゃ王国：パステル空＆ふわふわ雲の壁画テクスチャ
+export function createDreamSkyWallTexture() {
+  const c = makeCanvas(1024, 512);
+  const ctx = c.getContext('2d');
+
+  // 朝焼けパステル空のグラデーション（上が優しい空色、下が温かなピーチ＆クリーム）
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#a8dcff');
+  grad.addColorStop(0.45, '#d6e9ff');
+  grad.addColorStop(0.78, '#fce4ec');
+  grad.addColorStop(1, '#fff3dc');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // 遠くの淡いパステル虹の弧
+  const rainbow = ['rgba(255,158,181,0.22)', 'rgba(255,214,130,0.22)', 'rgba(130,235,190,0.22)', 'rgba(135,210,255,0.22)', 'rgba(200,170,255,0.22)'];
+  rainbow.forEach((col, i) => {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 22;
+    ctx.beginPath();
+    ctx.arc(512, 540, 390 - i * 24, Math.PI, Math.PI * 2);
+    ctx.stroke();
+  });
+
+  // ふわふわの白い雲
+  const drawCloud = (cx, cy, s) => {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
+    const parts = [
+      [0, 0, 42 * s],
+      [-36 * s, 10 * s, 30 * s],
+      [38 * s, 12 * s, 32 * s],
+      [-18 * s, -14 * s, 28 * s],
+      [20 * s, -12 * s, 26 * s],
+    ];
+    for (const [ox, oy, r] of parts) {
+      ctx.beginPath();
+      ctx.arc(cx + ox, cy + oy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+  drawCloud(160, 140, 1.15);
+  drawCloud(480, 105, 0.95);
+  drawCloud(830, 155, 1.25);
+  drawCloud(310, 255, 0.8);
+  drawCloud(700, 265, 0.85);
+
+  // きらめく淡い星
+  ctx.fillStyle = 'rgba(255, 245, 170, 0.72)';
+  const stars = [
+    [95, 70, 11], [290, 60, 8], [620, 58, 12], [935, 85, 10],
+    [130, 240, 7], [520, 210, 9], [890, 230, 8],
+  ];
+  for (const [sx, sy, sr] of stars) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 === 0 ? sr : sr * 0.45;
+      const a = (i * Math.PI) / 5 - Math.PI / 2;
+      const px = sx + Math.cos(a) * rad;
+      const py = sy + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  return finalizeTex(c, 2, 1, true);
+}
+
+// 12. 夢のおもちゃ王国：パステル空＆雲の天井テクスチャ
+export function createDreamCeilingTexture() {
+  const c = makeCanvas(512, 512);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#b4e1ff';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 14; i++) {
+    const cx = (i * 97) % 512;
+    const cy = (i * 157) % 512;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 42 + (i % 3) * 16, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255, 244, 175, 0.65)';
+  for (let i = 0; i < 18; i++) {
+    const sx = (i * 131 + 40) % 512;
+    const sy = (i * 89 + 25) % 512;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 3.5 + (i % 3), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return finalizeTex(c, 3, 3, true);
+}
+
+// 13. 巨大おもちゃサイコロ面（1〜6のカラフルな目）
+export function createDiceFaceTexture(dots, dotColor = '#ff7a90') {
+  const c = makeCanvas(256, 256);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fffaf0';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // やわらかい角の丸み陰影
+  ctx.strokeStyle = 'rgba(210, 195, 170, 0.45)';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 242, 242);
+
+  const posMap = {
+    1: [[128, 128]],
+    2: [[72, 72], [184, 184]],
+    3: [[70, 70], [128, 128], [186, 186]],
+    4: [[74, 74], [182, 74], [74, 182], [182, 182]],
+    5: [[72, 72], [184, 72], [128, 128], [72, 184], [184, 184]],
+    6: [[74, 62], [182, 62], [74, 128], [182, 128], [74, 194], [182, 194]],
+  };
+  const coords = posMap[dots] || posMap[1];
+  const r = dots === 1 ? 30 : 21;
+  for (const [dx, dy] of coords) {
+    ctx.fillStyle = dotColor;
+    ctx.beginPath();
+    ctx.arc(dx, dy, r, 0, Math.PI * 2);
+    ctx.fill();
+    // 凹みの光沢ハイライト
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.beginPath();
+    ctx.arc(dx - r * 0.25, dy - r * 0.25, r * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return finalizeTex(c, 1, 1, true);
+}
+
+// 14. お城・キャンディ柱用パステルストライプテクスチャ
+export function createStripedToyTexture(col1 = '#ffd1dc', col2 = '#fff8ec') {
+  const c = makeCanvas(256, 256);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = col2;
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = col1;
+  for (let x = 0; x < 256; x += 64) {
+    ctx.fillRect(x, 0, 32, 256);
+  }
+  return finalizeTex(c, 1, 1, true);
+}
+

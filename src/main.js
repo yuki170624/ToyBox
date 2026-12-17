@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildToyboxArena } from './arena.js';
+import { buildArena } from './arena.js';
 import { ArenaPaintManager } from './paint.js';
 import { ProjectileManager } from './weapons.js';
 import { ActionFigure, FigureEffectsManager } from './character.js';
@@ -30,11 +30,12 @@ renderer.toneMappingExposure = 1.08;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 160);
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 260);
 scene.add(camera);
 
-const arena = buildToyboxArena(scene, renderer);
+let arena = buildArena(scene, renderer, 'dreamland');
 const arenaPaint = new ArenaPaintManager(scene);
+arenaPaint.paintScale = arena.stageCfg.paintScale;
 const projectiles = new ProjectileManager(scene);
 const figEffects = new FigureEffectsManager(scene);
 const hud = new HudManager();
@@ -57,8 +58,9 @@ const npc = new NpcFighter(enemyFigure, 'normal');
 // ===== ゲーム状態 =====
 const state = {
   mode: 'title',            // 'title' | 'npc' | 'online' | 'practice'
-  selectedRule: 'kill',     // タイトル画面で選択中のルール: 'kill' | 'turf'
-  rule: 'kill',             // 現在の試合ルール: 'kill' | 'turf'
+  selectedStage: 'dreamland', // 'dreamland' | 'toybox'
+  selectedRule: 'turf',     // タイトル画面で選択中のルール: 'kill' | 'turf'
+  rule: 'turf',             // 現在の試合ルール: 'kill' | 'turf'
   difficulty: 'normal',
   paused: false,
   matchOver: false,
@@ -85,11 +87,29 @@ const remote = {
   crouch: false,
   pitch: 0,
   grounded: true,
+  dodge: 0,
+  dodgeX: 0,
+  dodgeZ: 0,
   weaponId: 'ar',
   hp: PLAYER_CFG.MAX_HP,
   alive: true,
   hasData: false,
 };
+
+function switchStage(stageId) {
+  const nextId = stageId === 'toybox' ? 'toybox' : 'dreamland';
+  state.selectedStage = nextId;
+  document.querySelectorAll('.btn-stage').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-stage') === nextId);
+  });
+  if (arena.stageId === nextId) return;
+  scene.remove(arena.arenaGroup);
+  arenaPaint.clear();
+  projectiles.clearAll();
+  arena = buildArena(scene, renderer, nextId);
+  arenaPaint.paintScale = arena.stageCfg.paintScale;
+  if (window.__TOYBOX__) window.__TOYBOX__.arena = arena;
+}
 
 function applyMatchColors(playerCol, enemyCol) {
   state.playerColor = playerCol;
@@ -136,6 +156,9 @@ function syncPlayerFigure(dt) {
     crouchTarget: player.crouching,
     pitch: player.pitch,
     grounded: player.grounded,
+    dodgeAmount: player.dodgeTimer > 0 ? Math.min(1, player.dodgeTimer / 0.24) : 0,
+    dodgeDirX: player.dodgeDirX,
+    dodgeDirZ: player.dodgeDirZ,
     dt,
   });
   playerFigure.root.updateMatrixWorld(true);
@@ -220,16 +243,13 @@ function startPracticeMode() {
   playerFigure.clearPaint();
   arenaPaint.clear();
   enemyFigure.setVisible(true);
-  enemyFigure.root.position.set(-7.2, 0, -9.2);
-  enemyFigure.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.18);
+  const ps = arena.practiceSetup;
+  enemyFigure.root.position.copy(ps.dummyPos);
+  enemyFigure.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ps.dummyYaw);
 
   projectiles.clearAll();
   player.enabled = true;
-  player.reset({
-    position: new THREE.Vector3(-10.5, 0.05, -13.5),
-    yaw: -Math.PI * 0.8,
-    up: new THREE.Vector3(0, 1, 0),
-  });
+  player.reset(ps.playerSpawn);
   syncPlayerFigure(0.016);
 
   hud.showScreen('playing');
@@ -260,6 +280,7 @@ function startOnlineMatch(role, roomCode, config = null) {
   let pCol;
   let eCol;
   if (config) {
+    if (config.stageId) switchStage(config.stageId);
     state.rule = config.rule === 'turf' ? 'turf' : 'kill';
     const hostCol = getPastelById(config.hostColorId);
     const guestCol = getPastelById(config.guestColorId);
@@ -463,6 +484,10 @@ player.setCallbacks({
       });
     }
   },
+  onDodge: (footPos, upVec) => {
+    figEffects.spawnMagnetLanding(footPos, upVec);
+    projectiles.spawnPaintSplash(footPos.clone().addScaledVector(upVec, 0.15), upVec, state.playerColor.hex, 10, 4.6);
+  },
   onLand: (footPos, upVec) => {
     figEffects.spawnMagnetLanding(footPos, upVec);
   },
@@ -495,6 +520,7 @@ net.onConnected = (role, code) => {
   if (role === 'host') {
     const [hostCol, guestCol] = pickDistinctPastelPair();
     const cfg = {
+      stageId: state.selectedStage,
       rule: state.selectedRule,
       hostColorId: hostCol.id,
       guestColorId: guestCol.id,
@@ -533,6 +559,9 @@ net.onMessage = (msg) => {
     remote.velR = msg.velR || 0;
     remote.pitch = msg.pitch || 0;
     remote.grounded = msg.grounded !== false;
+    remote.dodge = msg.dodge || 0;
+    remote.dodgeX = msg.dodgeX || 0;
+    remote.dodgeZ = msg.dodgeZ || 0;
     remote.hp = msg.hp ?? PLAYER_CFG.MAX_HP;
     if (msg.weaponId && msg.weaponId !== remote.weaponId) {
       remote.weaponId = msg.weaponId;
@@ -595,6 +624,12 @@ net.onMessage = (msg) => {
 };
 
 // ===== UI ボタンイベント =====
+document.querySelectorAll('.btn-stage').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    switchStage(btn.getAttribute('data-stage') || 'dreamland');
+  });
+});
+
 document.querySelectorAll('.btn-rule').forEach((btn) => {
   btn.addEventListener('click', () => {
     setSelectedRule(btn.getAttribute('data-rule') || 'kill');
@@ -699,6 +734,7 @@ function doRematch() {
   } else if (state.mode === 'online' && net.connected) {
     const [hostCol, guestCol] = pickDistinctPastelPair();
     const cfg = {
+      stageId: state.selectedStage,
       rule: state.rule,
       hostColorId: hostCol.id,
       guestColorId: guestCol.id,
@@ -786,12 +822,16 @@ function animate() {
   elapsed += dt;
 
   if (state.mode === 'title') {
+    const isDream = arena.stageId === 'dreamland';
+    const orbitR = isDream ? 33.5 : 18.5;
+    const baseH = isDream ? 15.5 : 8.0;
+    const lookY = isDream ? 6.5 : 3.4;
     camera.position.set(
-      Math.cos(elapsed * 0.14) * 18.5,
-      8.0 + Math.sin(elapsed * 0.2) * 2.2,
-      Math.sin(elapsed * 0.14) * 18.5
+      Math.cos(elapsed * 0.12) * orbitR,
+      baseH + Math.sin(elapsed * 0.18) * 3.0,
+      Math.sin(elapsed * 0.12) * orbitR
     );
-    camera.lookAt(0, 3.4, 0);
+    camera.lookAt(0, lookY, 0);
     figEffects.update(dt);
     hud.update(dt);
     renderer.render(scene, camera);
@@ -850,6 +890,7 @@ function animate() {
     player.update(dt, arena.colliders, arena.raycastMeshes);
     syncPlayerFigure(dt);
     hud.setGravity(player.up, player.gravityCooldown);
+    hud.setDodge(player.dodgeCooldown);
     hud.setScope(player.isScoping);
 
     // 対戦相手更新
@@ -878,16 +919,23 @@ function animate() {
           });
         },
         (footPos, upVec) => figEffects.spawnMagnetLanding(footPos, upVec),
-        (footPos, upVec) => figEffects.spawnMagnetLanding(footPos, upVec)
+        (footPos, upVec) => figEffects.spawnMagnetLanding(footPos, upVec),
+        projectiles.projectiles
       );
     } else if (state.mode === 'practice') {
-      const crouchDemo = Math.sin(elapsed * 0.9) > 0.45;
+      // 練習ダミー：歩き・しゃがみ・定期的な「弾よけ横っ飛びモーション」を実演！
+      const cycle = elapsed % 5.5;
+      const dodgeDemo = cycle > 4.2 && cycle < 4.65;
+      const crouchDemo = !dodgeDemo && Math.sin(elapsed * 0.9) > 0.45;
       enemyFigure.updateAnimation({
         velF: crouchDemo ? 1.5 : 3.6,
-        velR: Math.sin(elapsed * 1.4) * 1.1,
+        velR: dodgeDemo ? 12.0 : Math.sin(elapsed * 1.4) * 1.1,
         crouchTarget: crouchDemo,
         pitch: Math.sin(elapsed * 1.3) * 0.35,
         grounded: true,
+        dodgeAmount: dodgeDemo ? 1.0 : 0.0,
+        dodgeDirX: dodgeDemo ? (Math.floor(elapsed / 5.5) % 2 === 0 ? 1 : -1) : 0,
+        dodgeDirZ: 0,
         dt,
       });
     } else if (state.mode === 'online') {
@@ -900,6 +948,9 @@ function animate() {
         crouchTarget: remote.crouch,
         pitch: remote.pitch,
         grounded: remote.grounded,
+        dodgeAmount: remote.dodge,
+        dodgeDirX: remote.dodgeX,
+        dodgeDirZ: remote.dodgeZ,
         dt,
         onLand: () => figEffects.spawnMagnetLanding(enemyFigure.root.position, remote.up),
       });
@@ -919,6 +970,9 @@ function animate() {
           velR: player.localVelR,
           pitch: player.pitch,
           grounded: player.grounded,
+          dodge: player.dodgeTimer > 0 ? Math.min(1, player.dodgeTimer / 0.24) : 0,
+          dodgeX: player.dodgeDirX,
+          dodgeZ: player.dodgeDirZ,
           weaponId: player.getWeapon().id,
           hp: player.hp,
           alive: player.alive,

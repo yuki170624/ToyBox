@@ -50,6 +50,13 @@ export class PlayerController {
     this.alive = true;
 
     this.gravityCooldown = 0;
+    this.dodgeCooldown = 0;
+    this.dodgeTimer = 0;
+    this.dodgeDirWorld = new THREE.Vector3();
+    this.dodgeDirX = 0;
+    this.dodgeDirZ = 0;
+    this._dodgeSideToggle = 1;
+    this._camRoll = 0;
     this.weaponIndex = 0;
     this.fireCooldown = 0;
     this.isScoping = false;
@@ -89,6 +96,7 @@ export class PlayerController {
 
     this._onShootCallback = null;
     this._onGravityCallback = null;
+    this._onDodgeCallback = null;
     this._onLandCallback = null;
     this._onWeaponChangeCallback = null;
     this._onPointerLockChange = null;
@@ -96,9 +104,10 @@ export class PlayerController {
     this._bindEvents();
   }
 
-  setCallbacks({ onShoot, onGravity, onLand, onWeaponChange, onPointerLockChange }) {
+  setCallbacks({ onShoot, onGravity, onDodge, onLand, onWeaponChange, onPointerLockChange }) {
     this._onShootCallback = onShoot;
     this._onGravityCallback = onGravity;
+    this._onDodgeCallback = onDodge;
     this._onLandCallback = onLand;
     this._onWeaponChangeCallback = onWeaponChange;
     this._onPointerLockChange = onPointerLockChange;
@@ -121,6 +130,11 @@ export class PlayerController {
     this.hp = PLAYER_CFG.MAX_HP;
     this.alive = true;
     this.gravityCooldown = 0;
+    this.dodgeCooldown = 0;
+    this.dodgeTimer = 0;
+    this.dodgeDirX = 0;
+    this.dodgeDirZ = 0;
+    this._camRoll = 0;
     this.fireCooldown = 0;
     this.setScoping(false);
     this.syncCamera(1.0);
@@ -176,6 +190,9 @@ export class PlayerController {
       else if (e.code === 'Digit4') this.selectWeapon(3);
       else if (e.code === 'KeyQ') {
         this._pendingGravityTrigger = true;
+      } else if (e.code === 'KeyE' || e.code === 'AltLeft') {
+        if (this.isLocked) e.preventDefault();
+        this._pendingDodge = true;
       } else if (e.code === 'Space') {
         if (this.isLocked) e.preventDefault();
         this._pendingJump = true;
@@ -339,16 +356,24 @@ export class PlayerController {
     this.basisQuat.slerp(this.targetBasisQuat, slerpAlpha);
     this.visualUp.set(0, 1, 0).applyQuaternion(this.basisQuat).normalize();
 
-    const eyeH = THREE.MathUtils.lerp(PLAYER_CFG.STAND_EYE, PLAYER_CFG.CROUCH_EYE, this.crouchAmount);
+    const dodgeRatio = Math.min(1, this.dodgeTimer / 0.26);
+    const lowBlend = Math.max(this.crouchAmount, dodgeRatio * 0.78);
+    const eyeH = THREE.MathUtils.lerp(PLAYER_CFG.STAND_EYE, PLAYER_CFG.CROUCH_EYE, lowBlend);
     this.camera.position.copy(this.footPos).addScaledVector(this.up, eyeH);
 
-    // 最終カメラ姿勢: basisQuat * yawQuat * pitchQuat
+    // 弾よけ時のカメラロール傾き（左右回避でダイナミックにロール）
+    const targetRoll = dodgeRatio > 0 ? -this.dodgeDirX * 0.19 * dodgeRatio : 0;
+    this._camRoll = THREE.MathUtils.lerp(this._camRoll, targetRoll, 1 - Math.exp(-18 * dt));
+
+    // 最終カメラ姿勢: basisQuat * yawQuat * pitchQuat * rollQuat
     const qYaw = _q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
     const qPitch = _q2.setFromAxisAngle(new THREE.Vector3(1, 0, 0), this.pitch);
-    this.camera.quaternion.copy(this.basisQuat).multiply(qYaw).multiply(qPitch);
+    const qRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), this._camRoll);
+    this.camera.quaternion.copy(this.basisQuat).multiply(qYaw).multiply(qPitch).multiply(qRoll);
 
-    // スコープFOV補間
-    const targetFov = this.isScoping ? (this.getWeapon().zoomFov || 26) : 72;
+    // スコープFOV補間＋弾よけスピードFOVブースト
+    const baseFov = this.isScoping ? (this.getWeapon().zoomFov || 26) : 72;
+    const targetFov = baseFov + (this.isScoping ? 0 : dodgeRatio * 9.5);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-16 * dt));
       this.camera.updateProjectionMatrix();
@@ -358,6 +383,12 @@ export class PlayerController {
   update(dt, colliders, arenaMeshes) {
     if (this.gravityCooldown > 0) {
       this.gravityCooldown = Math.max(0, this.gravityCooldown - dt);
+    }
+    if (this.dodgeCooldown > 0) {
+      this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    }
+    if (this.dodgeTimer > 0) {
+      this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
     }
     if (this.fireCooldown > 0) {
       this.fireCooldown = Math.max(0, this.fireCooldown - dt);
@@ -405,6 +436,34 @@ export class PlayerController {
       .addScaledVector(right, moveR);
     if (wishDir.lengthSq() > 0.001) wishDir.normalize();
 
+    // E / Alt キーによる高速「弾よけステップ（DODGE DASH）」発動
+    if (this._pendingDodge) {
+      this._pendingDodge = false;
+      if (this.dodgeCooldown <= 0 && this.dodgeTimer <= 0) {
+        let dx = moveR;
+        let dz = moveF;
+        if (dx === 0 && dz === 0) {
+          // 入力なしなら左右へ軽快にサイドステップ
+          dx = this._dodgeSideToggle;
+          this._dodgeSideToggle *= -1;
+        }
+        const len = Math.hypot(dx, dz) || 1;
+        this.dodgeDirX = dx / len;
+        this.dodgeDirZ = dz / len;
+        this.dodgeDirWorld
+          .set(0, 0, 0)
+          .addScaledVector(forward, this.dodgeDirZ)
+          .addScaledVector(right, this.dodgeDirX)
+          .normalize();
+
+        this.dodgeTimer = 0.26;
+        this.dodgeCooldown = 1.4;
+        this.setScoping(false);
+        sound.playDodge(0);
+        if (this._onDodgeCallback) this._onDodgeCallback(this.footPos, this.up);
+      }
+    }
+
     const wCfg = this.getWeapon();
     this.sprinting = this.keys.has('ShiftLeft') && !this.crouching && !this.isScoping && moveF > 0;
     let maxSpeed = this.crouching
@@ -419,9 +478,15 @@ export class PlayerController {
     const upSpeed = this.velocity.dot(this.up);
     const horizVel = this.velocity.clone().addScaledVector(this.up, -upSpeed);
 
-    const accel = this.grounded ? 14.0 : 4.2;
-    const targetHoriz = wishDir.multiplyScalar(maxSpeed);
-    horizVel.lerp(targetHoriz, 1 - Math.exp(-accel * dt));
+    if (this.dodgeTimer > 0) {
+      // 弾よけ中：素早いバースト高速移動（23.5 u/s）
+      const burst = 14.5 + (this.dodgeTimer / 0.26) * 11.5;
+      horizVel.copy(this.dodgeDirWorld).multiplyScalar(burst);
+    } else {
+      const accel = this.grounded ? 14.0 : 4.2;
+      const targetHoriz = wishDir.multiplyScalar(maxSpeed);
+      horizVel.lerp(targetHoriz, 1 - Math.exp(-accel * dt));
+    }
 
     let nextUpSpeed = upSpeed - PLAYER_CFG.GRAVITY * dt;
     if (this._pendingJump) {
@@ -434,8 +499,8 @@ export class PlayerController {
 
     this.velocity.copy(horizVel).addScaledVector(this.up, nextUpSpeed);
 
-    // 衝突解決（しゃがみ時は当たり判定の高さも連動して縮む）
-    const curHeight = this.crouching ? PLAYER_CFG.CROUCH_HEIGHT : PLAYER_CFG.STAND_HEIGHT;
+    // 衝突解決（しゃがみ・弾よけ時は当たり判定の高さも連動して低くなり弾をくぐれる！）
+    const curHeight = (this.crouching || this.dodgeTimer > 0) ? PLAYER_CFG.CROUCH_HEIGHT : PLAYER_CFG.STAND_HEIGHT;
     this.grounded = moveWithCollisions(
       this.footPos,
       this.velocity,
