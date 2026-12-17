@@ -93,6 +93,23 @@ export class PlayerController {
     this._vmBobPhase = 0;
     this._vmSwitchAnim = 0;
 
+    // 控えめな1反射予測ガイドライン（壁に円は出さず、反射方向の細い点線のみ）
+    this._guideGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(),
+      new THREE.Vector3(0, 0, -1),
+    ]);
+    this._guideMat = new THREE.LineDashedMaterial({
+      color: 0x72e8b7,
+      transparent: true,
+      opacity: 0.5,
+      dashSize: 0.34,
+      gapSize: 0.22,
+      depthWrite: false,
+    });
+    this.bounceGuideLine = new THREE.Line(this._guideGeo, this._guideMat);
+    this.bounceGuideLine.visible = false;
+    this.bounceGuideLine.frustumCulled = false;
+    this.scene.add(this.bounceGuideLine);
 
     this._onShootCallback = null;
     this._onGravityCallback = null;
@@ -266,6 +283,9 @@ export class PlayerController {
         mat.needsUpdate = true;
       }
     });
+    if (this._guideMat) {
+      this._guideMat.color.setHex(colorHex);
+    }
   }
 
   setScoping(active) {
@@ -395,6 +415,7 @@ export class PlayerController {
     }
 
     if (!this.enabled || !this.alive) {
+      if (this.bounceGuideLine) this.bounceGuideLine.visible = false;
       return;
     }
 
@@ -534,8 +555,47 @@ export class PlayerController {
       this._fireCurrentWeapon(wCfg);
     }
 
-    // ビューモデルのボブ＆反動アニメーション
+    // ビューモデルのボブ＆反動アニメーション＋控えめな1反射予測ガイド更新
     this._updateViewModel(dt, horizVel.length());
+    this._updateBounceGuide(arenaMeshes, wCfg);
+  }
+
+  _updateBounceGuide(arenaMeshes, wCfg) {
+    if (!this.bounceGuideLine || !arenaMeshes) return;
+    const dir = new THREE.Vector3();
+    this.camera.getWorldDirection(dir);
+    _ray.set(this.camera.position, dir);
+    _ray.near = 0.4;
+    _ray.far = 65;
+
+    const hits = _ray.intersectObjects(arenaMeshes, false);
+    if (hits.length === 0) {
+      this.bounceGuideLine.visible = false;
+      return;
+    }
+
+    const hit = hits[0];
+    const normal = getWorldNormal(hit, new THREE.Vector3());
+    if (normal.dot(dir) > 0) normal.negate();
+
+    const start = hit.point.clone().addScaledVector(normal, 0.04);
+    const reflDir = dir.clone().reflect(normal).normalize();
+    const maxLen = this.isScoping ? 30.0 : (wCfg.guideLength || 9.0);
+
+    // 反射先に別の壁があればそこで止める
+    _ray.set(start, reflDir);
+    _ray.near = 0.05;
+    _ray.far = maxLen;
+    const secondHits = _ray.intersectObjects(arenaMeshes, false);
+    const segLen = secondHits.length > 0 ? secondHits[0].distance : maxLen;
+    const end = start.clone().addScaledVector(reflDir, segLen);
+
+    const posAttr = this._guideGeo.attributes.position;
+    posAttr.setXYZ(0, start.x, start.y, start.z);
+    posAttr.setXYZ(1, end.x, end.y, end.z);
+    posAttr.needsUpdate = true;
+    this.bounceGuideLine.computeLineDistances();
+    this.bounceGuideLine.visible = true;
   }
 
   _fireCurrentWeapon(wCfg) {

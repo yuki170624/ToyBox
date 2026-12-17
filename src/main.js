@@ -1003,9 +1003,14 @@ function animate() {
           }
 
           sound.playHit(hit.zone === 'head', hit.bounces);
+          const tag = hit.zone === 'head'
+            ? ' HEADSHOT'
+            : hit.zone === 'splash'
+              ? ' SPLASH'
+              : '';
           hud.showHitMarker(
             hit.zone === 'head' ? 'head' : 'bounce',
-            `${hit.bounces}x RICOCHET${hit.zone === 'head' ? ' HEADSHOT' : ''} -${hit.damage}`,
+            `${hit.bounces}x RICOCHET${tag} -${hit.damage}`,
             state.playerColor.css
           );
 
@@ -1044,6 +1049,27 @@ function animate() {
       // 床・壁・天井・積み木・ブロックなどすべての着弾箇所をリアルペンキで塗装！
       (surfaceHit) => {
         arenaPaint.paintSurface(surfaceHit);
+      },
+      // スマート・バウンス（跳弾マグネット補正）＆1反射以上ペンキ飛沫ダメージ用の敵位置情報
+      (ownerId) => {
+        if (ownerId === 'player') {
+          const enemyAlive = state.mode === 'npc' ? npc.alive : state.mode === 'online' ? remote.alive : enemyFigure.root.visible;
+          if (!enemyAlive) return null;
+          const upVec = state.mode === 'npc' ? npc.up : state.mode === 'online' ? remote.up : new THREE.Vector3(0, 1, 0);
+          return {
+            alive: true,
+            ownerId: 'enemy',
+            figure: enemyFigure,
+            center: enemyFigure.root.position.clone().addScaledVector(upVec, 0.92),
+          };
+        }
+        if (!player.alive) return null;
+        return {
+          alive: true,
+          ownerId: 'player',
+          figure: playerFigure,
+          center: player.footPos.clone().addScaledVector(player.up, 0.92),
+        };
       }
     );
   }

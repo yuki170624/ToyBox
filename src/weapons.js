@@ -182,6 +182,7 @@ export class ProjectileManager {
       bounces: 0,
       speed: weapon.projectileSpeed,
       life: 3.6,
+      didSplash: false,
     });
   }
 
@@ -274,11 +275,76 @@ export class ProjectileManager {
   }
 
   /**
-   * 毎フレーム更新
-   * onHit: キャラクター命中コールバック
-   * onSurfacePaint: 床・壁・天井・障害物への着弾ペイントコールバック
+   * 1反射以上の着弾時に、近接する敵へ小範囲のペンキ飛沫（かすり）ダメージを適用
    */
-  update(dt, arenaMeshes, getTargets, listenerPos, onHit, onSurfacePaint) {
+  _trySplashDamage(p, hitPoint, hitNormal, targetInfo, onHit) {
+    if (!p.isLocalAuthoritative || p.bounces < 1 || p.didSplash || !targetInfo || !targetInfo.alive) return;
+    const splashR = p.weapon.splashRadius || 2.2;
+    const dist = hitPoint.distanceTo(targetInfo.center);
+    if (dist > splashR) return;
+
+    p.didSplash = true;
+    const falloff = 1.0 - (dist / splashR) * 0.55;
+    const style = getBounceStyle(p.bounces);
+    const dmg = Math.max(8, Math.round(p.weapon.baseDamage * style.dmgMult * 0.42 * falloff));
+
+    if (targetInfo.figure) {
+      const toTarget = targetInfo.center.clone().sub(hitPoint).normalize();
+      const approxPoint = targetInfo.center.clone().addScaledVector(toTarget, -0.22);
+      targetInfo.figure.applyPaintSplat({
+        hitMesh: null,
+        point: approxPoint,
+        normal: toTarget.clone().negate(),
+        colorHex: p.inkColor,
+      });
+    }
+
+    if (onHit) {
+      onHit({
+        ownerId: p.ownerId,
+        targetOwnerId: targetInfo.ownerId,
+        zone: 'splash',
+        bounces: p.bounces,
+        damage: dmg,
+        paintColor: p.inkColor,
+        hitObject: null,
+        targetFigure: targetInfo.figure,
+        point: targetInfo.center.clone(),
+        normal: hitNormal.clone(),
+        weapon: p.weapon,
+        isLocalAuthoritative: p.isLocalAuthoritative,
+      });
+    }
+  }
+
+  /**
+   * スマート・バウンス（跳弾マグネット補正）：
+   * 1回以上跳ね返った瞬間、反射方向の近く（14°以内）に敵がいれば滑らかに吸い寄せる
+   */
+  _applySmartBounce(bouncePoint, reflectedDir, targetInfo, arenaMeshes) {
+    if (!targetInfo || !targetInfo.alive) return;
+    const toTarget = targetInfo.center.clone().sub(bouncePoint);
+    const dist = toTarget.length();
+    if (dist < 0.8 || dist > 44) return;
+    toTarget.divideScalar(dist);
+
+    const cosAngle = reflectedDir.dot(toTarget);
+    // 約 14° 以内（cos 14° ≒ 0.970）ならアシスト対象
+    if (cosAngle < 0.970) return;
+
+    // 反射点から敵まで壁に遮られていない場合のみ補正
+    const wallCheck = raycastProjectileStep(bouncePoint, toTarget, dist - 0.35, arenaMeshes, null);
+    if (wallCheck) return;
+
+    // 80% 吸い寄せて自然な神バンクショット感を作る
+    reflectedDir.lerp(toTarget, 0.82).normalize();
+  }
+
+  /**
+   * 毎フレーム更新
+   * getTargetInfo(ownerId) => { alive, center, ownerId, figure } | null
+   */
+  update(dt, arenaMeshes, getTargets, listenerPos, onHit, onSurfacePaint, getTargetInfo = null) {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
@@ -290,6 +356,7 @@ export class ProjectileManager {
       let remaining = p.speed * dt;
       let alive = true;
       const targets = getTargets ? getTargets(p.ownerId) : [];
+      const targetInfo = getTargetInfo ? getTargetInfo(p.ownerId) : null;
 
       let safety = 0;
       while (remaining > 0.001 && alive && safety < 5) {
@@ -392,8 +459,14 @@ export class ProjectileManager {
           sound.playPaintSplat(distToListener);
           this.spawnPaintSplash(hit.point, hit.normal, p.inkColor, 14, 5.2);
           this.spawnBounceRing(hit.point, hit.normal, p.inkColor, 2.6);
+          this._trySplashDamage(p, hit.point, hit.normal, targetInfo, onHit);
           alive = false;
           break;
+        }
+
+        // すでに1回以上反射していた弾が壁・床に当たった場合も、すぐそばの敵に飛沫ダメージ判定
+        if (p.bounces >= 1) {
+          this._trySplashDamage(p, hit.point, hit.normal, targetInfo, onHit);
         }
 
         // 反射！回数アップ・弾速アップ・発光ブースト（インク色はパステルカラー維持）
@@ -408,6 +481,8 @@ export class ProjectileManager {
 
         p.dir.reflect(hit.normal).normalize();
         p.pos.copy(hit.point).addScaledVector(hit.normal, 0.03);
+        // スマート・バウンス（1反射以上限定で、角度が近い敵へわずかに吸い寄せる）
+        this._applySmartBounce(p.pos, p.dir, targetInfo, arenaMeshes);
         remaining = Math.max(0, remaining - hit.distance);
       }
 

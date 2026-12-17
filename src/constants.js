@@ -94,10 +94,10 @@ export function pickDistinctPastelPair() {
 
 // 反射回数に応じた倍率・ラベル（色は各プレイヤー／チームのパステルカラーを使用・白インク不使用）
 export const BOUNCE_STYLE = [
-  { label: 'DIRECT (0 DMG)',  dmgMult: 0.0,  speedMult: 1.0  },
-  { label: '1x RICOCHET',     dmgMult: 1.0,  speedMult: 1.22 },
-  { label: '2x BANK SHOT',    dmgMult: 1.48, speedMult: 1.46 },
-  { label: '3x+ HYPER BOUNCE', dmgMult: 2.0, speedMult: 1.72 },
+  { label: 'DIRECT (0 DMG)',   dmgMult: 0.0,  speedMult: 1.0  },
+  { label: '1x RICOCHET',      dmgMult: 1.0,  speedMult: 1.32 },
+  { label: '2x BANK SHOT',     dmgMult: 1.5,  speedMult: 1.62 },
+  { label: '3x+ HYPER BOUNCE', dmgMult: 2.05, speedMult: 1.92 },
 ];
 
 export function getBounceStyle(bounces) {
@@ -115,7 +115,9 @@ export const WEAPONS = [
     fireRate: 0.115,      // 秒/発
     baseDamage: 24,       // 1反射時ボディ基礎ダメージ
     headMult: 1.55,
-    projectileSpeed: 64,
+    projectileSpeed: 104,
+    guideLength: 8.5,
+    splashRadius: 2.35,
     spread: 0.009,
     moveMult: 1.0,
     auto: true,
@@ -135,7 +137,9 @@ export const WEAPONS = [
     fireRate: 0.068,
     baseDamage: 15,
     headMult: 1.4,
-    projectileSpeed: 58,
+    projectileSpeed: 94,
+    guideLength: 6.5,
+    splashRadius: 1.95,
     spread: 0.022,
     moveMult: 1.08,
     auto: true,
@@ -155,7 +159,9 @@ export const WEAPONS = [
     fireRate: 1.05,
     baseDamage: 68,       // 1反射: 68 (HS即死), 2反射以上: 即死
     headMult: 1.8,
-    projectileSpeed: 98,
+    projectileSpeed: 158,
+    guideLength: 22.0,
+    splashRadius: 2.75,
     spread: 0.001,
     moveMult: 0.92,
     auto: false,
@@ -175,7 +181,9 @@ export const WEAPONS = [
     fireRate: 0.24,
     baseDamage: 34,
     headMult: 1.65,
-    projectileSpeed: 76,
+    projectileSpeed: 124,
+    guideLength: 13.5,
+    splashRadius: 2.2,
     spread: 0.004,
     moveMult: 1.18,
     auto: false,
