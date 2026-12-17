@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { buildArena } from './arena.js';
 import { ArenaPaintManager } from './paint.js';
-import { ProjectileManager } from './weapons.js';
+import { ProjectileManager, computeWeaponShotDirections } from './weapons.js';
 import { ActionFigure, FigureEffectsManager } from './character.js';
 import { PlayerController } from './player.js';
 import { NpcFighter } from './ai.js';
 import { PeerNetwork, normalizeRoomCode } from './network.js';
 import { HudManager } from './hud.js';
 import { sound } from './audio.js';
+import { keybinds, KEYBIND_META } from './keybinds.js';
 import {
   PLAYER_CFG,
   TURF_CFG,
@@ -454,21 +455,28 @@ function handleEnemyKilled(bounces, zone) {
 
 // ===== プレイヤーイベント接続 =====
 player.setCallbacks({
-  onShoot: ({ origin, dir, weaponId }) => {
+  onShoot: ({ shots, origin, dir, weaponId }) => {
     hud.pulseCrosshair();
-    projectiles.spawnShot({
-      origin,
-      dir,
-      weaponId,
-      ownerId: 'player',
-      inkColor: state.playerColor.hex,
-      isLocalAuthoritative: true,
-    });
+    const list = shots && shots.length > 0 ? shots : [{ origin, dir }];
+    for (const s of list) {
+      projectiles.spawnShot({
+        origin: s.origin,
+        dir: s.dir,
+        weaponId,
+        ownerId: 'player',
+        inkColor: state.playerColor.hex,
+        isLocalAuthoritative: true,
+      });
+    }
     if (state.mode === 'online' && net.connected) {
       net.send({
         type: 'shoot',
-        origin: [origin.x, origin.y, origin.z],
-        dir: [dir.x, dir.y, dir.z],
+        shots: list.map((s) => ({
+          origin: [s.origin.x, s.origin.y, s.origin.z],
+          dir: [s.dir.x, s.dir.y, s.dir.z],
+        })),
+        origin: [list[0].origin.x, list[0].origin.y, list[0].origin.z],
+        dir: [list[0].dir.x, list[0].dir.y, list[0].dir.z],
         weaponId,
         inkColor: state.playerColor.hex,
       });
@@ -578,19 +586,25 @@ net.onMessage = (msg) => {
       enemyFigure.root.quaternion.copy(remote.targetQuat);
     }
   } else if (msg.type === 'shoot') {
-    const origin = new THREE.Vector3(msg.origin[0], msg.origin[1], msg.origin[2]);
-    const dir = new THREE.Vector3(msg.dir[0], msg.dir[1], msg.dir[2]);
-    const dist = origin.distanceTo(camera.position);
+    const rawList = Array.isArray(msg.shots) && msg.shots.length > 0
+      ? msg.shots
+      : [{ origin: msg.origin, dir: msg.dir }];
+    const firstOrigin = new THREE.Vector3(rawList[0].origin[0], rawList[0].origin[1], rawList[0].origin[2]);
+    const dist = firstOrigin.distanceTo(camera.position);
     sound.playShoot(msg.weaponId, dist);
     enemyFigure.triggerRecoil(0.24);
-    projectiles.spawnShot({
-      origin,
-      dir,
-      weaponId: msg.weaponId,
-      ownerId: 'enemy',
-      inkColor: typeof msg.inkColor === 'number' ? msg.inkColor : state.enemyColor.hex,
-      isLocalAuthoritative: false,
-    });
+    for (const s of rawList) {
+      const origin = new THREE.Vector3(s.origin[0], s.origin[1], s.origin[2]);
+      const dir = new THREE.Vector3(s.dir[0], s.dir[1], s.dir[2]);
+      projectiles.spawnShot({
+        origin,
+        dir,
+        weaponId: msg.weaponId,
+        ownerId: 'enemy',
+        inkColor: typeof msg.inkColor === 'number' ? msg.inkColor : state.enemyColor.hex,
+        isLocalAuthoritative: false,
+      });
+    }
   } else if (msg.type === 'hit') {
     if (!player.alive || state.matchOver) return;
     if (msg.bounces === 0) {
@@ -751,8 +765,131 @@ document.getElementById('btn-result-rematch')?.addEventListener('click', doRemat
 document.getElementById('btn-back-title')?.addEventListener('click', returnToTitle);
 document.getElementById('btn-result-title')?.addEventListener('click', returnToTitle);
 
+// ===== キー配置カスタマイズUI =====
+let settingsReturnScreen = 'home';
+let rebindingAction = null;
+const keybindListEl = document.getElementById('keybind-list');
+const keybindHintEl = document.getElementById('keybind-hint');
+const sensSliderEl = document.getElementById('sens-slider');
+const sensValueEl = document.getElementById('sens-value');
+const adsSensSliderEl = document.getElementById('ads-sens-slider');
+const adsSensValueEl = document.getElementById('ads-sens-value');
+
+function syncSensitivityUI() {
+  const s = keybinds.getSensitivity();
+  const ads = keybinds.getAdsSensitivity();
+  if (sensSliderEl) sensSliderEl.value = String(s);
+  if (sensValueEl) sensValueEl.textContent = s.toFixed(2);
+  if (adsSensSliderEl) adsSensSliderEl.value = String(ads);
+  if (adsSensValueEl) adsSensValueEl.textContent = `${ads.toFixed(2)}x`;
+}
+
+sensSliderEl?.addEventListener('input', () => {
+  keybinds.setSensitivity(parseFloat(sensSliderEl.value));
+});
+
+adsSensSliderEl?.addEventListener('input', () => {
+  keybinds.setAdsSensitivity(parseFloat(adsSensSliderEl.value));
+});
+
+function renderKeybindList() {
+  if (!keybindListEl) return;
+  keybindListEl.innerHTML = '';
+  for (const item of KEYBIND_META) {
+    const row = document.createElement('div');
+    row.className = 'kb-row';
+
+    const col = document.createElement('div');
+    col.className = 'kb-label-col';
+    col.innerHTML = `<span class="kb-group">${item.group}</span><span class="kb-name">${item.label}</span>`;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-ghost btn-bind';
+    btn.dataset.action = item.action;
+    if (rebindingAction === item.action) {
+      btn.classList.add('listening');
+      btn.textContent = 'キーを入力…';
+    } else {
+      btn.textContent = keybinds.getLabel(item.action);
+    }
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      rebindingAction = item.action;
+      if (keybindHintEl) {
+        keybindHintEl.textContent = `「${item.label}」に割り当てるキー（またはマウスボタン）を押してください。ESC でキャンセルします。`;
+      }
+      renderKeybindList();
+    });
+
+    row.append(col, btn);
+    keybindListEl.appendChild(row);
+  }
+}
+
+function openSettings(fromScreen) {
+  settingsReturnScreen = fromScreen;
+  rebindingAction = null;
+  if (keybindHintEl) {
+    keybindHintEl.textContent = '変更したいボタンをクリックしてから、割り当てたいキー（またはマウスボタン）を押してください。重複キーは自動で入れ替わります。';
+  }
+  renderKeybindList();
+  syncSensitivityUI();
+  hud.showScreen('settings');
+}
+
+document.getElementById('btn-open-settings')?.addEventListener('click', () => openSettings('home'));
+document.getElementById('btn-pause-settings')?.addEventListener('click', () => openSettings('pause'));
+document.getElementById('btn-settings-back')?.addEventListener('click', () => {
+  rebindingAction = null;
+  hud.showScreen(settingsReturnScreen);
+});
+document.getElementById('btn-reset-keybinds')?.addEventListener('click', () => {
+  rebindingAction = null;
+  keybinds.resetDefaults();
+  if (keybindHintEl) keybindHintEl.textContent = '初期のキー配置にリセットしました！';
+});
+
+// キー＆マウスボタンのキャプチャ（リバインド待機中のみ）
+window.addEventListener('keydown', (e) => {
+  if (!rebindingAction) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.code === 'Escape') {
+    rebindingAction = null;
+    if (keybindHintEl) keybindHintEl.textContent = '変更をキャンセルしました。';
+    renderKeybindList();
+    return;
+  }
+  const target = rebindingAction;
+  rebindingAction = null;
+  keybinds.set(target, e.code);
+  if (keybindHintEl) keybindHintEl.textContent = `キー配置を保存しました！（${keybinds.getLabel(target)}）`;
+}, true);
+
+window.addEventListener('mousedown', (e) => {
+  if (!rebindingAction) return;
+  if (e.button === 0) return; // 左クリックは射撃・UI操作専用
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const target = rebindingAction;
+  rebindingAction = null;
+  keybinds.set(target, `Mouse${e.button}`);
+  if (keybindHintEl) keybindHintEl.textContent = `マウスボタンを保存しました！（${keybinds.getLabel(target)}）`;
+}, true);
+
+keybinds.onChange(() => {
+  hud.refreshKeybindLabels(keybinds);
+  renderKeybindList();
+  syncSensitivityUI();
+});
+hud.refreshKeybindLabels(keybinds);
+syncSensitivityUI();
+
 // ポーズ切替＆テスト射撃ショートカット
 window.addEventListener('keydown', (e) => {
+  if (rebindingAction) return;
   if (state.mode === 'title' || state.matchOver) return;
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (!state.paused) {
@@ -769,19 +906,22 @@ window.addEventListener('keydown', (e) => {
     }
   }
   if (e.code === 'KeyF' && !state.paused && player.alive && !player.isLocked) {
-    const dir = new THREE.Vector3();
-    camera.getWorldDirection(dir);
+    const baseDir = new THREE.Vector3();
+    camera.getWorldDirection(baseDir);
     const wCfg = player.getWeapon();
+    const dirs = computeWeaponShotDirections(baseDir, player.visualUp, wCfg, 1.0);
     hud.pulseCrosshair();
     sound.playShoot(wCfg.id, 0);
-    projectiles.spawnShot({
-      origin: camera.position.clone().addScaledVector(dir, 0.52),
-      dir,
-      weaponId: wCfg.id,
-      ownerId: 'player',
-      inkColor: state.playerColor.hex,
-      isLocalAuthoritative: true,
-    });
+    for (const d of dirs) {
+      projectiles.spawnShot({
+        origin: camera.position.clone().addScaledVector(d, 0.52),
+        dir: d,
+        weaponId: wCfg.id,
+        ownerId: 'player',
+        inkColor: state.playerColor.hex,
+        isLocalAuthoritative: true,
+      });
+    }
   }
 });
 
@@ -908,15 +1048,18 @@ function animate() {
           alive: player.alive,
           hitboxes: player.alive ? playerFigure.hitboxMeshes : [],
         },
-        ({ origin, dir, weaponId }) => {
-          projectiles.spawnShot({
-            origin,
-            dir,
-            weaponId,
-            ownerId: 'enemy',
-            inkColor: state.enemyColor.hex,
-            isLocalAuthoritative: true,
-          });
+        ({ shots, origin, dir, weaponId }) => {
+          const list = shots && shots.length > 0 ? shots : [{ origin, dir }];
+          for (const s of list) {
+            projectiles.spawnShot({
+              origin: s.origin,
+              dir: s.dir,
+              weaponId,
+              ownerId: 'enemy',
+              inkColor: state.enemyColor.hex,
+              isLocalAuthoritative: true,
+            });
+          }
         },
         (footPos, upVec) => figEffects.spawnMagnetLanding(footPos, upVec),
         (footPos, upVec) => figEffects.spawnMagnetLanding(footPos, upVec),

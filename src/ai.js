@@ -8,6 +8,7 @@ import {
   simulateBounceShot,
 } from './physics.js';
 import { sound } from './audio.js';
+import { computeWeaponShotDirections } from './weapons.js';
 
 const _ray = new THREE.Raycaster();
 const _q1 = new THREE.Quaternion();
@@ -161,15 +162,29 @@ export class NpcFighter {
 
   _selectWeaponForRange(dist) {
     let idx = 0; // AR
+    const r = Math.random();
     if (this.gameRule === 'turf') {
-      // ナワバリバトルは塗り効率の高い SMG / AR を積極活用
-      idx = Math.random() < 0.58 ? 1 : 0;
+      // ナワバリバトルは塗り性能の高い WAVE(7) / LAUNCHER(5) / SHOTGUN(4) / SMG(1) / AR(0) を積極活用
+      if (r < 0.28) idx = 7;
+      else if (r < 0.50) idx = 5;
+      else if (r < 0.68) idx = 4;
+      else if (r < 0.85) idx = 1;
+      else idx = 0;
     } else if (dist > 22 && this.diffKey !== 'easy') {
-      idx = Math.random() < 0.6 ? 2 : 3; // SR or Pistol
-    } else if (dist < 11) {
-      idx = Math.random() < 0.65 ? 1 : 0; // SMG or AR
+      // 遠距離：SR(2) / DISC(6) / PISTOL(3)
+      idx = r < 0.42 ? 2 : r < 0.78 ? 6 : 3;
+    } else if (dist < 12) {
+      // 近距離：SHOTGUN(4) / SMG(1) / WAVE(7) / LAUNCHER(5)
+      if (r < 0.36) idx = 4;
+      else if (r < 0.66) idx = 1;
+      else if (r < 0.84) idx = 7;
+      else idx = 5;
     } else {
-      idx = Math.random() < 0.3 ? 3 : 0; // Pistol or AR
+      // 中距離：DISC(6) / AR(0) / LAUNCHER(5) / PISTOL(3)
+      if (r < 0.32) idx = 6;
+      else if (r < 0.64) idx = 0;
+      else if (r < 0.82) idx = 5;
+      else idx = 3;
     }
     if (idx !== this.weaponIndex) {
       this.weaponIndex = idx;
@@ -384,9 +399,10 @@ export class NpcFighter {
   update(dt, arena, playerInfo, onShoot, onLand, onGravityShift, incomingProjectiles = []) {
     if (!this.alive) return;
 
+    const activeW = this.getWeapon();
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-    this.gravityCooldown = Math.max(0, this.gravityCooldown - dt);
-    this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+    this.gravityCooldown = Math.max(0, this.gravityCooldown - dt * (activeW.gravityCdMult || 1.0));
+    this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt * (activeW.dodgeCdMult || 1.0));
     this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
     this.underFireTimer = Math.max(0, this.underFireTimer - dt);
 
@@ -574,13 +590,16 @@ export class NpcFighter {
       fireDir.normalize();
 
       const muzzle = this.figure.getMuzzleWorldPosition(new THREE.Vector3());
+      const pelletDirs = computeWeaponShotDirections(fireDir, this.up, wCfg, 1.0);
+      const shots = pelletDirs.map((d) => ({ origin: muzzle.clone(), dir: d }));
+
       this.figure.triggerRecoil(wCfg.recoil * 4.5);
       const cdMult = this._isPaintingShot ? this.cfg.fireCooldownMult * 1.15 : this.cfg.fireCooldownMult;
       this.fireCooldown = wCfg.fireRate * cdMult;
 
       sound.playShoot(wCfg.id, distToPlayer);
       if (onShoot) {
-        onShoot({ origin: muzzle, dir: fireDir, weaponId: wCfg.id });
+        onShoot({ shots, origin: muzzle, dir: fireDir, weaponId: wCfg.id });
       }
     }
   }

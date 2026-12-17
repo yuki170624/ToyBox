@@ -131,14 +131,14 @@
         <div class="gravity-info">
           <div class="hud-micro-row">
             <span class="hud-micro">MAGNET BOOTS</span>
-            <kbd>Q</kbd>
+            <kbd data-bind-label="gravity">Q</kbd>
           </div>
           <div class="gravity-status-row">
             <span id="gravity-surface-name" class="gravity-surface">FLOOR</span>
             <span id="gravity-cd-text" class="gravity-ready">READY</span>
           </div>
           <div class="dodge-mini-row">
-            <span class="dodge-mini-label">DODGE <kbd>E</kbd></span>
+            <span class="dodge-mini-label">DODGE <kbd data-bind-label="dodge">E</kbd></span>
             <div class="dodge-mini-track"><div id="dodge-bar-fill" class="dodge-mini-fill"></div></div>
             <span id="dodge-cd-text" class="dodge-mini-state">READY</span>
           </div>
@@ -239,6 +239,18 @@
             <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78" />
             <stop offset="40%" stop-color="#dff8ff" stop-opacity="0.22" />
             <stop offset="100%" stop-color="#9ad8f5" stop-opacity="0.45" />
+          </linearGradient>
+          <linearGradient id="pg-pink" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffadd6" />
+            <stop offset="25%" stop-color="#f752a6" />
+            <stop offset="78%" stop-color="#d41f7b" />
+            <stop offset="100%" stop-color="#8f0d50" />
+          </linearGradient>
+          <linearGradient id="pg-mint" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#b4ffe0" />
+            <stop offset="25%" stop-color="#34e0a1" />
+            <stop offset="78%" stop-color="#0ea870" />
+            <stop offset="100%" stop-color="#076e49" />
           </linearGradient>
 
           <!-- 1. TOY ASSAULT (ブルー×イエロー×ライム＋上部シアンペイントタンク) -->
@@ -347,6 +359,82 @@
             <rect x="84" y="18.5" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
             <rect x="87" y="21" width="8" height="2.8" rx="1.4" fill="#ffffff" opacity="0.68" />
           </symbol>
+
+          <!-- 5. SPLASH SHOTGUN (ビビッドオレンジ×シアンポンプ＋幅広ラッパ銃口) -->
+          <symbol id="toy-gun-shotgun" viewBox="0 0 124 64">
+            <path d="M5 24 C5 21,8 19,12 19 L27 21 L27 38 L11 41 C7 41,5 38,5 34 Z" fill="url(#pg-white)" stroke="#1d2c4a" stroke-width="1.6" />
+            <path d="M32 35 L43 35 L38 54 C37 57,30 57,29 53 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+            <!-- 上部クリアタンク -->
+            <rect x="38" y="4" width="32" height="12" rx="6" fill="#2be0ff" />
+            <rect x="38" y="4" width="32" height="12" rx="6" fill="url(#pg-glass)" stroke="#1b4d78" stroke-width="1.5" />
+            <rect x="42" y="6" width="20" height="2.8" rx="1.4" fill="#ffffff" opacity="0.85" />
+            <!-- 下部シアンポンプ＆イエローグリップ -->
+            <rect x="54" y="34" width="38" height="11" rx="5.5" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.6" />
+            <rect x="64" y="35.5" width="18" height="8" rx="3" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
+            <!-- ホワイト太バレル -->
+            <rect x="80" y="20" width="22" height="13" rx="4" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+            <!-- オレンジ光沢ショットガンボディ -->
+            <rect x="24" y="15" width="60" height="22" rx="10" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.7" />
+            <rect x="30" y="18" width="44" height="3.5" rx="1.75" fill="#ffffff" opacity="0.68" />
+            <!-- 幅広ラッパ銃口 -->
+            <path d="M100 18 L118 13 L118 39 L100 34 Z" fill="url(#pg-red)" stroke="#7a0c22" stroke-width="1.6" />
+            <rect x="103" y="19" width="11" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
+          </symbol>
+
+          <!-- 6. BUBBLE LAUNCHER (イエロー×パープル太胴バブル砲＋大型クリアドーム) -->
+          <symbol id="toy-gun-launcher" viewBox="0 0 124 64">
+            <path d="M26 36 L39 36 L34 56 C33 59,25 59,24 55 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+            <path d="M64 36 L75 36 L79 53 C80 56,72 58,69 54 Z" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
+            <!-- 上部大型クリアバブルドーム -->
+            <circle cx="52" cy="14" r="12.5" fill="#ff7ae5" />
+            <circle cx="52" cy="14" r="12.5" fill="url(#pg-glass)" stroke="#4815a6" stroke-width="1.6" />
+            <ellipse cx="47" cy="9" rx="4.5" ry="2.2" transform="rotate(-24 47 9)" fill="#ffffff" opacity="0.88" />
+            <!-- イエロー太円筒ドラム -->
+            <rect x="16" y="15" width="74" height="26" rx="12" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.7" />
+            <!-- パープルバンド -->
+            <rect x="26" y="14" width="14" height="28" rx="4" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
+            <rect x="68" y="14" width="13" height="28" rx="4" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
+            <rect x="42" y="19" width="24" height="3.8" rx="1.9" fill="#ffffff" opacity="0.72" />
+            <!-- ラッパ状オレンジ発射ノズル -->
+            <path d="M88 18 L116 10 L116 46 L88 38 Z" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.7" />
+            <rect x="112" y="9" width="7" height="38" rx="3.5" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+          </symbol>
+
+          <!-- 7. DISC BLASTER (シアン×マゼンタ平型フリスビーシューター＋円盤マガジン) -->
+          <symbol id="toy-gun-disc" viewBox="0 0 124 64">
+            <path d="M28 34 L41 34 L36 55 C35 58,27 58,26 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+            <!-- 上部クリア円盤ディスクマガジン -->
+            <rect x="34" y="6" width="38" height="12" rx="6" fill="#00f0ff" />
+            <rect x="34" y="6" width="38" height="12" rx="6" fill="url(#pg-glass)" stroke="#084f6e" stroke-width="1.5" />
+            <rect x="40" y="9" width="26" height="3" rx="1.5" fill="#ffffff" opacity="0.85" />
+            <!-- シアン流線ボディ -->
+            <rect x="18" y="17" width="76" height="20" rx="10" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.7" />
+            <!-- マゼンタサイドフィン -->
+            <rect x="26" y="22" width="60" height="9" rx="4.5" fill="url(#pg-pink)" stroke="#7a0c42" stroke-width="1.4" />
+            <rect x="30" y="24" width="46" height="2.6" rx="1.3" fill="#ffffff" opacity="0.72" />
+            <!-- オレンジスリット銃口＋飛び出す円盤 -->
+            <rect x="92" y="19" width="16" height="16" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+            <rect x="106" y="24.5" width="14" height="5" rx="2.5" fill="#72e8b7" stroke="#1b5436" stroke-width="1.3" />
+          </symbol>
+
+          <!-- 8. PAINT WAVE (ピンク×ミント3連ワイド水鉄砲＋ツインペイントタンク) -->
+          <symbol id="toy-gun-wave" viewBox="0 0 124 64">
+            <path d="M26 35 L38 35 L33 55 C32 58,25 58,24 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+            <!-- ツインクリアタンク -->
+            <rect x="34" y="4" width="34" height="11" rx="5.5" fill="#72e8b7" />
+            <rect x="34" y="4" width="34" height="11" rx="5.5" fill="url(#pg-glass)" stroke="#076e49" stroke-width="1.5" />
+            <rect x="39" y="6.5" width="22" height="2.5" rx="1.25" fill="#ffffff" opacity="0.82" />
+            <!-- ピンク本体 -->
+            <rect x="18" y="16" width="58" height="22" rx="10.5" fill="url(#pg-pink)" stroke="#7a0c42" stroke-width="1.7" />
+            <rect x="25" y="19" width="42" height="3.2" rx="1.6" fill="#ffffff" opacity="0.65" />
+            <!-- ミント3連マニホールド -->
+            <rect x="70" y="12" width="24" height="30" rx="8" fill="url(#pg-mint)" stroke="#076e49" stroke-width="1.6" />
+            <rect x="74" y="16" width="14" height="3" rx="1.5" fill="#ffffff" opacity="0.7" />
+            <!-- 3連オレンジノズル -->
+            <rect x="93" y="13" width="18" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
+            <rect x="93" y="23.5" width="22" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
+            <rect x="93" y="34" width="18" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
+          </symbol>
         </defs>
       </svg>
 
@@ -358,17 +446,20 @@
           </svg>
         </div>
         <div class="weapon-title-col">
-          <span class="weapon-sub-tag">PAINTBALL BLASTER</span>
-          <span id="weapon-name" class="weapon-title">TOY ASSAULT</span>
+          <div class="weapon-name-line">
+            <span id="weapon-name" class="weapon-title">TOY ASSAULT</span>
+            <span id="weapon-ability-name" class="weapon-ability-pill">BOUNCE GROW</span>
+          </div>
+          <span id="weapon-ability-desc" class="weapon-ability-desc">反射ごとにインク範囲拡大</span>
         </div>
         <span id="weapon-bounce-badge" class="bounce-badge">MAX 3 BOUNCE</span>
       </div>
 
-      <!-- 4連ブリスターパック・カラフルプラスチック武器スロット -->
+      <!-- 8連（4×2）ブリスターパック・カラフルプラスチック武器スロット -->
       <div class="weapon-slots" id="weapon-slots">
         <div class="w-slot active" data-slot="0">
           <div class="w-slot-top">
-            <kbd>1</kbd>
+            <kbd data-bind-label="weapon1">1</kbd>
             <span class="w-bounces" title="Max 3 Bounces"><i></i><i></i><i></i></span>
           </div>
           <div class="w-blister">
@@ -381,7 +472,7 @@
 
         <div class="w-slot" data-slot="1">
           <div class="w-slot-top">
-            <kbd>2</kbd>
+            <kbd data-bind-label="weapon2">2</kbd>
             <span class="w-bounces" title="Max 2 Bounces"><i></i><i></i></span>
           </div>
           <div class="w-blister">
@@ -394,7 +485,7 @@
 
         <div class="w-slot" data-slot="2">
           <div class="w-slot-top">
-            <kbd>3</kbd>
+            <kbd data-bind-label="weapon3">3</kbd>
             <span class="w-bounces" title="Max 5 Bounces"><i></i><i></i><i></i><i></i><i></i></span>
           </div>
           <div class="w-blister">
@@ -407,7 +498,7 @@
 
         <div class="w-slot" data-slot="3">
           <div class="w-slot-top">
-            <kbd>4</kbd>
+            <kbd data-bind-label="weapon4">4</kbd>
             <span class="w-bounces" title="Max 4 Bounces"><i></i><i></i><i></i><i></i></span>
           </div>
           <div class="w-blister">
@@ -416,6 +507,58 @@
             </svg>
           </div>
           <span class="w-label">PISTOL</span>
+        </div>
+
+        <div class="w-slot" data-slot="4">
+          <div class="w-slot-top">
+            <kbd data-bind-label="weapon5">5</kbd>
+            <span class="w-bounces" title="Max 2 Bounces"><i></i><i></i></span>
+          </div>
+          <div class="w-blister">
+            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
+              <use href="#toy-gun-shotgun" />
+            </svg>
+          </div>
+          <span class="w-label">SHOTGUN</span>
+        </div>
+
+        <div class="w-slot" data-slot="5">
+          <div class="w-slot-top">
+            <kbd data-bind-label="weapon6">6</kbd>
+            <span class="w-bounces" title="Max 4 Bounces"><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="w-blister">
+            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
+              <use href="#toy-gun-launcher" />
+            </svg>
+          </div>
+          <span class="w-label">BUBBLE</span>
+        </div>
+
+        <div class="w-slot" data-slot="6">
+          <div class="w-slot-top">
+            <kbd data-bind-label="weapon7">7</kbd>
+            <span class="w-bounces" title="Max 6 Bounces"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="w-blister">
+            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
+              <use href="#toy-gun-disc" />
+            </svg>
+          </div>
+          <span class="w-label">DISC</span>
+        </div>
+
+        <div class="w-slot" data-slot="7">
+          <div class="w-slot-top">
+            <kbd data-bind-label="weapon8">8</kbd>
+            <span class="w-bounces" title="Max 3 Bounces"><i></i><i></i><i></i></span>
+          </div>
+          <div class="w-blister">
+            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
+              <use href="#toy-gun-wave" />
+            </svg>
+          </div>
+          <span class="w-label">WAVE</span>
         </div>
       </div>
     </div>
@@ -589,16 +732,18 @@
           </div>
         </div>
 
-        <div class="controls-tray">
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>WASD</kbd></span><span>移動</span></div>
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>Shift</kbd></span><span>走り</span></div>
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>Ctrl</kbd></span><span>しゃがみ</span></div>
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>Space</kbd></span><span>ジャンプ</span></div>
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>Q</kbd></span><span>重力反転</span></div>
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>E</kbd></span><span>弾よけステップ</span></div>
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>左クリック</kbd></span><span>射撃</span></div>
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>右クリック</kbd></span><span>SRスコープ</span></div>
-          <div class="ctrl-item"><span class="ctrl-keys"><kbd>1</kbd>〜<kbd>4</kbd></span><span>武器切替</span></div>
+        <div class="controls-bar-wrap">
+          <div class="controls-tray">
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="moveGroup">WASD</kbd></span><span>移動</span></div>
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="sprint">L-Shift</kbd></span><span>走り</span></div>
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="crouch">L-Ctrl</kbd></span><span>しゃがみ</span></div>
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="jump">Space</kbd></span><span>ジャンプ</span></div>
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="gravity">Q</kbd></span><span>重力反転</span></div>
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="dodge">E</kbd></span><span>弾よけ</span></div>
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd>左クリック</kbd></span><span>射撃</span></div>
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="weapon1">1</kbd>〜<kbd data-bind-label="weapon8">8</kbd></span><span>8種武器</span></div>
+          </div>
+          <button id="btn-open-settings" type="button" class="btn btn-ghost btn-keybind-trigger">⚙ キー・感度設定</button>
         </div>
       </div>
 
@@ -648,8 +793,44 @@
         </div>
         <div class="pause-actions">
           <button id="btn-resume-game" class="btn primary">ゲームに戻る</button>
+          <button id="btn-pause-settings" class="btn btn-ghost">⚙ キー・感度設定</button>
           <button id="btn-restart-match" class="btn btn-accent">最初からリマッチ</button>
           <button id="btn-back-title" class="btn btn-ghost">タイトル画面へ戻る</button>
+        </div>
+      </div>
+
+      <!-- キー配置・マウス感度カスタマイズ画面 -->
+      <div id="menu-settings" class="menu-section hidden">
+        <div class="section-head">
+          <span class="section-label">CONTROLS &amp; SENSITIVITY</span>
+          <span class="section-pill">自動保存・マウスサイドボタン対応</span>
+        </div>
+
+        <!-- マウス感度スライダー -->
+        <div class="sens-panel">
+          <div class="sens-row">
+            <div class="sens-label-row">
+              <span class="sens-name">マウス感度（通常）</span>
+              <span id="sens-value" class="sens-val">1.00</span>
+            </div>
+            <input id="sens-slider" class="toy-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+          </div>
+          <div class="sens-row">
+            <div class="sens-label-row">
+              <span class="sens-name">スコープ感度（SRズーム倍率）</span>
+              <span id="ads-sens-value" class="sens-val">0.45x</span>
+            </div>
+            <input id="ads-sens-slider" class="toy-slider" type="range" min="0.15" max="1.2" step="0.05" value="0.45" />
+          </div>
+        </div>
+
+        <p id="keybind-hint" class="small-note">
+          変更したいボタンをクリックしてから、割り当てたいキー（またはマウスボタン）を押してください。重複キーは自動で入れ替わります。
+        </p>
+        <div id="keybind-list" class="keybind-grid"></div>
+        <div class="settings-footer-row">
+          <button id="btn-settings-back" type="button" class="btn primary">← 戻る</button>
+          <button id="btn-reset-keybinds" type="button" class="btn btn-ghost">初期設定にリセット</button>
         </div>
       </div>
 

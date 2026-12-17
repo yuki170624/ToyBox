@@ -795,6 +795,10 @@ kbd {
 #hud-bottom-right[data-active-weapon="1"] { --wc: var(--green);  --wchi: #72f5a8; --wcd: var(--green-dark);  --wtrim: #ffd438; }
 #hud-bottom-right[data-active-weapon="2"] { --wc: var(--purple); --wchi: #b48aff; --wcd: var(--purple-dark); --wtrim: #2be0ff; }
 #hud-bottom-right[data-active-weapon="3"] { --wc: var(--red);    --wchi: #ff8599; --wcd: var(--red-dark);    --wtrim: #ffd438; }
+#hud-bottom-right[data-active-weapon="4"] { --wc: #ff7a18;       --wchi: #ffb56b; --wcd: #b84200;            --wtrim: #2be0ff; }
+#hud-bottom-right[data-active-weapon="5"] { --wc: #eab308;       --wchi: #fff08a; --wcd: #a16207;            --wtrim: #c084fc; }
+#hud-bottom-right[data-active-weapon="6"] { --wc: #06b6d4;       --wchi: #74f0ff; --wcd: #0e7490;            --wtrim: #ff4fa3; }
+#hud-bottom-right[data-active-weapon="7"] { --wc: #ec4899;       --wchi: #ff99cc; --wcd: #9d174d;            --wtrim: #5eead4; }
 
 /* メイン装備ウェポン：ぷっくり光沢ABSプラスチック筐体＋クリアブリスター小窓 */
 .weapon-info-top {
@@ -871,17 +875,38 @@ kbd {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
   padding-right: 2px;
 }
 
-.weapon-sub-tag {
+.weapon-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.weapon-ability-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
   font-family: var(--font-mono);
   font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #1f273c;
+  background: linear-gradient(180deg, #ffffff 0%, #fff1a8 100%);
+  box-shadow: 0 1.5px 0 rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+
+.weapon-ability-desc {
+  font-family: var(--font-body);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.88);
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
+  color: rgba(255, 255, 255, 0.96);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
 }
 
 .weapon-title {
@@ -910,10 +935,11 @@ kbd {
   text-shadow: 0 1px 1px rgba(110, 30, 0, 0.55);
 }
 
-/* 4連カラフルプラスチック・ブリスタースロット */
+/* 8連（4×2）カラフルプラスチック・ブリスタースロット */
 .weapon-slots {
-  display: flex;
-  gap: 9px;
+  display: grid;
+  grid-template-columns: repeat(4, 78px);
+  gap: 12px 8px;
   padding-top: 7px;
 }
 
@@ -927,10 +953,10 @@ kbd {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  width: 84px;
-  height: 92px;
-  padding: 6px 6px 7px;
-  border-radius: 16px;
+  width: 78px;
+  height: 76px;
+  padding: 5px 5px 6px;
+  border-radius: 15px;
   /* 非選択時もカラフルなプラスチック成形色（少し落ち着いた彩度の玩具トレイ） */
   background: linear-gradient(
     180deg,
@@ -952,22 +978,26 @@ kbd {
 .w-slot::after {
   content: '';
   position: absolute;
-  top: -7px;
-  width: 16px;
-  height: 6px;
+  top: -6px;
+  width: 14px;
+  height: 5px;
   border-radius: 5px 5px 0 0;
   background: linear-gradient(90deg, var(--chi), var(--c) 70%, var(--cd));
   border: 1.5px solid color-mix(in srgb, var(--cd) 75%, #1e2436);
   border-bottom: none;
   box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
 }
-.w-slot::before { left: 16px; }
-.w-slot::after  { right: 16px; }
+.w-slot::before { left: 14px; }
+.w-slot::after  { right: 14px; }
 
 .w-slot[data-slot="0"] { --c: var(--blue);   --chi: #75b4ff; --cd: var(--blue-dark);   --trim: #ffd438; }
 .w-slot[data-slot="1"] { --c: var(--green);  --chi: #72f5a8; --cd: var(--green-dark);  --trim: #ffd438; }
 .w-slot[data-slot="2"] { --c: var(--purple); --chi: #b48aff; --cd: var(--purple-dark); --trim: #2be0ff; }
 .w-slot[data-slot="3"] { --c: var(--red);    --chi: #ff8599; --cd: var(--red-dark);    --trim: #ffd438; }
+.w-slot[data-slot="4"] { --c: #ff7a18;       --chi: #ffb56b; --cd: #b84200;            --trim: #2be0ff; }
+.w-slot[data-slot="5"] { --c: #eab308;       --chi: #fff08a; --cd: #a16207;            --trim: #c084fc; }
+.w-slot[data-slot="6"] { --c: #06b6d4;       --chi: #74f0ff; --cd: #0e7490;            --trim: #ff4fa3; }
+.w-slot[data-slot="7"] { --c: #ec4899;       --chi: #ff99cc; --cd: #9d174d;            --trim: #5eead4; }
 
 .w-slot-top {
   width: 100%;
@@ -1007,8 +1037,8 @@ kbd {
 .w-blister {
   position: relative;
   width: 100%;
-  height: 44px;
-  border-radius: 11px;
+  height: 33px;
+  border-radius: 9px;
   background: radial-gradient(circle at 50% 35%, #ffffff 0%, #e9f5ff 75%, #cde4f7 100%);
   border: 1.5px solid rgba(255, 255, 255, 0.92);
   box-shadow:
@@ -1033,16 +1063,16 @@ kbd {
 }
 
 .w-icon {
-  width: 68px;
-  height: 36px;
+  width: 60px;
+  height: 30px;
   filter: drop-shadow(0 2px 2px rgba(15, 25, 45, 0.25));
   transition: transform 0.16s cubic-bezier(0.3, 1.75, 0.5, 1);
 }
 
 .w-label {
-  font-size: 11.5px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   line-height: 1;
   color: #222a40;
 }
@@ -1055,8 +1085,9 @@ kbd {
   box-shadow:
     inset 0 3px 1px rgba(255, 255, 255, 0.72),
     inset 0 -4px 0 rgba(0, 0, 0, 0.28),
-    0 14px 26px rgba(14, 22, 42, 0.36);
-  transform: translateY(-9px) scale(1.04);
+    0 12px 22px rgba(14, 22, 42, 0.36);
+  transform: translateY(-5px) scale(1.05);
+  z-index: 2;
 }
 
 .w-slot.active::before,
@@ -1958,6 +1989,182 @@ kbd {
 
 .dodge-mini-state.cooling {
   color: var(--orange-dark);
+}
+
+/* ---------- キー配置設定画面＆トリガーボタン ---------- */
+.controls-bar-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.controls-bar-wrap .controls-tray {
+  flex: 1;
+}
+
+.btn-keybind-trigger {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.keybind-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  max-height: 235px;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+/* マウス感度スライダーパネル */
+.sens-panel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1.5px solid rgba(30, 36, 54, 0.14);
+  box-shadow: inset 0 2px 0 #ffffff, 0 3px 8px rgba(18, 26, 46, 0.08);
+}
+
+.sens-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sens-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sens-name {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.sens-val {
+  padding: 1px 8px 2px;
+  border-radius: 999px;
+  background: var(--tray-dark);
+  color: #7fd4ff;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.toy-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7fd4ff, #72e8b7);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.22);
+  outline: none;
+  cursor: pointer;
+}
+
+.toy-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fff6b8, var(--orange));
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 5px rgba(18, 26, 46, 0.35);
+  cursor: pointer;
+}
+
+.toy-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fff6b8, var(--orange));
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 5px rgba(18, 26, 46, 0.35);
+  cursor: pointer;
+}
+
+.kb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1.5px solid rgba(30, 36, 54, 0.12);
+}
+
+.kb-label-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.kb-group {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.kb-name {
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.btn-bind {
+  min-width: 88px;
+  padding: 6px 10px 8px;
+  border-radius: 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.btn-bind.listening {
+  --c: #ffb86c;
+  --c2: #ff7a18;
+  --d: #c74e00;
+  --t: #ffffff;
+  animation: bind-pulse 0.7s ease-in-out infinite;
+}
+
+@keyframes bind-pulse {
+  50% { filter: brightness(1.18); }
+}
+
+.settings-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+@media (max-width: 660px) {
+  .controls-bar-wrap {
+    flex-direction: column;
+  }
+  .keybind-grid,
+  .sens-panel {
+    grid-template-columns: 1fr;
+  }
 }
 
 .rule-btn-title {

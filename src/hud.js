@@ -10,6 +10,7 @@ export class HudManager {
     this.menuHome = document.getElementById('menu-home');
     this.menuOnline = document.getElementById('menu-online');
     this.menuPause = document.getElementById('menu-pause');
+    this.menuSettings = document.getElementById('menu-settings');
     this.menuResult = document.getElementById('menu-result');
 
     this.topHudStack = document.getElementById('top-hud-stack');
@@ -45,6 +46,8 @@ export class HudManager {
     this.weaponInfoCard = document.getElementById('weapon-info-card');
     this.activeWeaponUse = document.getElementById('active-weapon-use');
     this.weaponName = document.getElementById('weapon-name');
+    this.weaponAbilityName = document.getElementById('weapon-ability-name');
+    this.weaponAbilityDesc = document.getElementById('weapon-ability-desc');
     this.weaponBounceBadge = document.getElementById('weapon-bounce-badge');
     this.weaponSlots = Array.from(document.querySelectorAll('.w-slot'));
 
@@ -94,6 +97,7 @@ export class HudManager {
     this.menuHome.classList.add('hidden');
     this.menuOnline.classList.add('hidden');
     this.menuPause.classList.add('hidden');
+    if (this.menuSettings) this.menuSettings.classList.add('hidden');
     this.menuResult.classList.add('hidden');
 
     if (name === 'playing') {
@@ -112,10 +116,26 @@ export class HudManager {
     } else if (name === 'pause') {
       this.hud.classList.remove('hidden');
       this.menuPause.classList.remove('hidden');
+    } else if (name === 'settings') {
+      if (this.menuSettings) this.menuSettings.classList.remove('hidden');
     } else if (name === 'result') {
       this.hud.classList.remove('hidden');
       this.menuResult.classList.remove('hidden');
     }
+  }
+
+  /**
+   * HUD・タイトル操作ガイド内のすべてのキー表記を現在のカスタム設定へ同期
+   */
+  refreshKeybindLabels(kb) {
+    document.querySelectorAll('[data-bind-label]').forEach((el) => {
+      const action = el.getAttribute('data-bind-label');
+      if (action === 'moveGroup') {
+        el.textContent = `${kb.getLabel('moveForward')}${kb.getLabel('moveLeft')}${kb.getLabel('moveBackward')}${kb.getLabel('moveRight')}`;
+      } else {
+        el.textContent = kb.getLabel(action);
+      }
+    });
   }
 
   setModeInfo(modeLabel, enemyName) {
@@ -240,8 +260,19 @@ export class HudManager {
 
   setWeapon(slotIndex) {
     const w = WEAPONS[slotIndex] || WEAPONS[0];
-    const iconIds = ['#toy-gun-ar', '#toy-gun-smg', '#toy-gun-sr', '#toy-gun-pistol'];
+    const iconIds = [
+      '#toy-gun-ar',
+      '#toy-gun-smg',
+      '#toy-gun-sr',
+      '#toy-gun-pistol',
+      '#toy-gun-shotgun',
+      '#toy-gun-launcher',
+      '#toy-gun-disc',
+      '#toy-gun-wave',
+    ];
     this.weaponName.textContent = w.name;
+    if (this.weaponAbilityName) this.weaponAbilityName.textContent = w.abilityName || '';
+    if (this.weaponAbilityDesc) this.weaponAbilityDesc.textContent = w.abilityDesc || '';
     this.weaponBounceBadge.textContent = `MAX ${w.maxBounces} BOUNCE`;
     if (this.activeWeaponUse) {
       this.activeWeaponUse.setAttribute('href', iconIds[slotIndex] || '#toy-gun-ar');

@@ -1,0 +1,194 @@
+const STORAGE_KEY = 'ricochet_toybox_keybinds_v1';
+const SETTINGS_KEY = 'ricochet_toybox_settings_v1';
+
+export const DEFAULT_SETTINGS = {
+  sensitivity: 1.0,
+  adsSensitivity: 0.45,
+};
+
+export const DEFAULT_KEYBINDS = {
+  moveForward: 'KeyW',
+  moveBackward: 'KeyS',
+  moveLeft: 'KeyA',
+  moveRight: 'KeyD',
+  sprint: 'ShiftLeft',
+  crouch: 'ControlLeft',
+  jump: 'Space',
+  gravity: 'KeyQ',
+  dodge: 'KeyE',
+  weapon1: 'Digit1',
+  weapon2: 'Digit2',
+  weapon3: 'Digit3',
+  weapon4: 'Digit4',
+  weapon5: 'Digit5',
+  weapon6: 'Digit6',
+  weapon7: 'Digit7',
+  weapon8: 'Digit8',
+};
+
+export const KEYBIND_META = [
+  { action: 'moveForward',  label: '前へ移動',         group: '移動' },
+  { action: 'moveBackward', label: '後ろへ移動',       group: '移動' },
+  { action: 'moveLeft',     label: '左へ移動',         group: '移動' },
+  { action: 'moveRight',    label: '右へ移動',         group: '移動' },
+  { action: 'sprint',       label: '走り（ダッシュ）', group: '移動' },
+  { action: 'crouch',       label: 'しゃがみ',         group: '移動' },
+  { action: 'jump',         label: 'ジャンプ',         group: 'アクション' },
+  { action: 'gravity',      label: '重力反転',         group: 'アクション' },
+  { action: 'dodge',        label: '弾よけステップ',   group: 'アクション' },
+  { action: 'weapon1',      label: '武器 1（AR）',     group: '武器' },
+  { action: 'weapon2',      label: '武器 2（SMG）',    group: '武器' },
+  { action: 'weapon3',      label: '武器 3（SR）',     group: '武器' },
+  { action: 'weapon4',      label: '武器 4（PISTOL）', group: '武器' },
+  { action: 'weapon5',      label: '武器 5（SHOTGUN）', group: '武器' },
+  { action: 'weapon6',      label: '武器 6（BUBBLE）',  group: '武器' },
+  { action: 'weapon7',      label: '武器 7（DISC）',    group: '武器' },
+  { action: 'weapon8',      label: '武器 8（WAVE）',    group: '武器' },
+];
+
+export function formatKeyCode(code) {
+  if (!code) return '---';
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  const map = {
+    Space: 'Space',
+    ShiftLeft: 'L-Shift',
+    ShiftRight: 'R-Shift',
+    ControlLeft: 'L-Ctrl',
+    ControlRight: 'R-Ctrl',
+    AltLeft: 'L-Alt',
+    AltRight: 'R-Alt',
+    Tab: 'Tab',
+    CapsLock: 'Caps',
+    Backquote: '`',
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    Mouse2: '右クリック',
+    Mouse1: '中クリック',
+    Mouse3: 'MB4',
+    Mouse4: 'MB5',
+  };
+  return map[code] || code;
+}
+
+export class KeybindManager {
+  constructor() {
+    this.bindings = { ...DEFAULT_KEYBINDS };
+    this.settings = { ...DEFAULT_SETTINGS };
+    this._listeners = new Set();
+    this.load();
+  }
+
+  load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          for (const key of Object.keys(DEFAULT_KEYBINDS)) {
+            if (typeof parsed[key] === 'string' && parsed[key].length > 0) {
+              this.bindings[key] = parsed[key];
+            }
+          }
+        }
+      }
+      const rawSet = localStorage.getItem(SETTINGS_KEY);
+      if (rawSet) {
+        const parsedSet = JSON.parse(rawSet);
+        if (parsedSet && typeof parsedSet === 'object') {
+          if (typeof parsedSet.sensitivity === 'number' && !Number.isNaN(parsedSet.sensitivity)) {
+            this.settings.sensitivity = Math.min(3.0, Math.max(0.2, parsedSet.sensitivity));
+          }
+          if (typeof parsedSet.adsSensitivity === 'number' && !Number.isNaN(parsedSet.adsSensitivity)) {
+            this.settings.adsSensitivity = Math.min(1.2, Math.max(0.15, parsedSet.adsSensitivity));
+          }
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.bindings));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(this.settings));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  getSensitivity() {
+    return this.settings.sensitivity;
+  }
+
+  setSensitivity(val) {
+    const n = Math.min(3.0, Math.max(0.2, Number(val) || 1.0));
+    this.settings.sensitivity = Math.round(n * 100) / 100;
+    this.save();
+    this._emit();
+  }
+
+  getAdsSensitivity() {
+    return this.settings.adsSensitivity;
+  }
+
+  setAdsSensitivity(val) {
+    const n = Math.min(1.2, Math.max(0.15, Number(val) || 0.45));
+    this.settings.adsSensitivity = Math.round(n * 100) / 100;
+    this.save();
+    this._emit();
+  }
+
+  get(action) {
+    return this.bindings[action] || DEFAULT_KEYBINDS[action];
+  }
+
+  getLabel(action) {
+    return formatKeyCode(this.get(action));
+  }
+
+  /**
+   * キー割り当て変更（他アクションと重複していた場合は自動でスワップ）
+   */
+  set(action, newCode) {
+    if (!(action in DEFAULT_KEYBINDS) || !newCode) return;
+    const prevCode = this.bindings[action];
+    if (prevCode === newCode) return;
+
+    for (const [otherAction, otherCode] of Object.entries(this.bindings)) {
+      if (otherAction !== action && otherCode === newCode) {
+        this.bindings[otherAction] = prevCode;
+      }
+    }
+    this.bindings[action] = newCode;
+    this.save();
+    this._emit();
+  }
+
+  resetDefaults() {
+    this.bindings = { ...DEFAULT_KEYBINDS };
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.save();
+    this._emit();
+  }
+
+  onChange(fn) {
+    this._listeners.add(fn);
+    return () => this._listeners.delete(fn);
+  }
+
+  _emit() {
+    for (const fn of this._listeners) {
+      try {
+        fn(this.bindings);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+export const keybinds = new KeybindManager();

@@ -68,6 +68,40 @@ class SoundEngine {
       filter.frequency.setValueAtTime(2600, now);
       gain.gain.setValueAtTime(0.35 * vol, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    } else if (weaponId === 'shotgun') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.16);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1900, now);
+      filter.frequency.exponentialRampToValueAtTime(260, now + 0.17);
+      gain.gain.setValueAtTime(0.48 * vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+    } else if (weaponId === 'launcher') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.06);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.2);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1500, now);
+      gain.gain.setValueAtTime(0.44 * vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    } else if (weaponId === 'disc') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(880, now);
+      osc.frequency.exponentialRampToValueAtTime(360, now + 0.13);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(2200, now);
+      gain.gain.setValueAtTime(0.36 * vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    } else if (weaponId === 'wave') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(380, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.11);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1200, now);
+      gain.gain.setValueAtTime(0.36 * vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
     } else {
       // AR
       osc.type = 'sawtooth';

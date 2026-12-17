@@ -6,8 +6,9 @@ import {
   snapToCardinalNormal,
   getWorldNormal,
 } from './physics.js';
-import { buildToyGunMesh } from './weapons.js';
+import { buildToyGunMesh, computeWeaponShotDirections } from './weapons.js';
 import { sound } from './audio.js';
+import { keybinds } from './keybinds.js';
 
 const _ray = new THREE.Raycaster();
 const _v1 = new THREE.Vector3();
@@ -76,10 +77,16 @@ export class PlayerController {
     this.camera.add(this.vmRoot);
     this.vmMeshes = WEAPONS.map((w) => {
       const m = buildToyGunMesh(w.id);
-      // スナイパーは銃身が長いので少し奥・下に構えて画面を塞がないようにする
+      // 武器形状ごとに画面を塞がない自然な構え位置を設定
       if (w.id === 'sniper') {
         m.position.set(0.3, -0.27, -0.62);
         m.scale.setScalar(0.82);
+      } else if (w.id === 'launcher') {
+        m.position.set(0.31, -0.27, -0.52);
+        m.scale.setScalar(0.8);
+      } else if (w.id === 'disc' || w.id === 'wave') {
+        m.position.set(0.28, -0.25, -0.48);
+        m.scale.setScalar(0.85);
       } else {
         m.position.set(0.27, -0.23, -0.46);
         m.scale.setScalar(0.9);
@@ -176,6 +183,37 @@ export class PlayerController {
     }
   }
 
+  _handleBoundPress(code, event) {
+    if (code === keybinds.get('weapon1')) { this.selectWeapon(0); return true; }
+    if (code === keybinds.get('weapon2')) { this.selectWeapon(1); return true; }
+    if (code === keybinds.get('weapon3')) { this.selectWeapon(2); return true; }
+    if (code === keybinds.get('weapon4')) { this.selectWeapon(3); return true; }
+    if (code === keybinds.get('weapon5')) { this.selectWeapon(4); return true; }
+    if (code === keybinds.get('weapon6')) { this.selectWeapon(5); return true; }
+    if (code === keybinds.get('weapon7')) { this.selectWeapon(6); return true; }
+    if (code === keybinds.get('weapon8')) { this.selectWeapon(7); return true; }
+    if (code === keybinds.get('gravity')) {
+      if (this.isLocked && event) event.preventDefault();
+      this._pendingGravityTrigger = true;
+      return true;
+    }
+    if (code === keybinds.get('dodge')) {
+      if (this.isLocked && event) event.preventDefault();
+      this._pendingDodge = true;
+      return true;
+    }
+    if (code === keybinds.get('jump')) {
+      if (this.isLocked && event) event.preventDefault();
+      this._pendingJump = true;
+      return true;
+    }
+    if (code === keybinds.get('crouch') || code === keybinds.get('sprint')) {
+      if (this.isLocked && event) event.preventDefault();
+      return true;
+    }
+    return false;
+  }
+
   _bindEvents() {
     document.addEventListener('pointerlockchange', () => {
       this.isLocked = document.pointerLockElement === this.domElement;
@@ -189,33 +227,18 @@ export class PlayerController {
 
     window.addEventListener('mousemove', (e) => {
       if (!this.enabled || !this.isLocked || !this.alive) return;
-      const sens = this.isScoping ? 0.00085 : 0.0021;
+      const baseSens = 0.0021 * keybinds.getSensitivity();
+      const sens = this.isScoping ? baseSens * keybinds.getAdsSensitivity() : baseSens;
       this.yaw -= e.movementX * sens;
       this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.48, 1.48);
     });
 
     window.addEventListener('keydown', (e) => {
       if (!this.enabled) return;
-      // 入力フィールド中などは無視
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
 
       this.keys.add(e.code);
-
-      if (e.code === 'Digit1') this.selectWeapon(0);
-      else if (e.code === 'Digit2') this.selectWeapon(1);
-      else if (e.code === 'Digit3') this.selectWeapon(2);
-      else if (e.code === 'Digit4') this.selectWeapon(3);
-      else if (e.code === 'KeyQ') {
-        this._pendingGravityTrigger = true;
-      } else if (e.code === 'KeyE' || e.code === 'AltLeft') {
-        if (this.isLocked) e.preventDefault();
-        this._pendingDodge = true;
-      } else if (e.code === 'Space') {
-        if (this.isLocked) e.preventDefault();
-        this._pendingJump = true;
-      } else if (e.code === 'ControlLeft' || e.code === 'ControlRight' || e.code === 'KeyC') {
-        if (this.isLocked) e.preventDefault();
-      }
+      this._handleBoundPress(e.code, e);
     });
 
     window.addEventListener('keyup', (e) => {
@@ -227,7 +250,12 @@ export class PlayerController {
       if (e.button === 0) {
         this.mouseDown = true;
         this.semiFired = false;
-      } else if (e.button === 2) {
+        return;
+      }
+      const mCode = `Mouse${e.button}`;
+      this.keys.add(mCode);
+      const handled = this._handleBoundPress(mCode, e);
+      if (!handled && e.button === 2) {
         if (this.getWeapon().zoomFov) {
           this.setScoping(true);
         }
@@ -238,8 +266,11 @@ export class PlayerController {
       if (e.button === 0) {
         this.mouseDown = false;
         this.semiFired = false;
-      } else if (e.button === 2) {
-        this.setScoping(false);
+      } else {
+        this.keys.delete(`Mouse${e.button}`);
+        if (e.button === 2) {
+          this.setScoping(false);
+        }
       }
     });
 
@@ -401,11 +432,14 @@ export class PlayerController {
   }
 
   update(dt, colliders, arenaMeshes) {
+    const activeW = this.getWeapon();
     if (this.gravityCooldown > 0) {
-      this.gravityCooldown = Math.max(0, this.gravityCooldown - dt);
+      // TOY PISTOL 固有能力 MAGNET QUICK 等：重力クール回復倍率
+      this.gravityCooldown = Math.max(0, this.gravityCooldown - dt * (activeW.gravityCdMult || 1.0));
     }
     if (this.dodgeCooldown > 0) {
-      this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt);
+      // TOY SMG 固有能力 SPEED RUNNER 等：弾よけクール回復倍率
+      this.dodgeCooldown = Math.max(0, this.dodgeCooldown - dt * (activeW.dodgeCdMult || 1.0));
     }
     if (this.dodgeTimer > 0) {
       this.dodgeTimer = Math.max(0, this.dodgeTimer - dt);
@@ -432,8 +466,9 @@ export class PlayerController {
       this.tryShiftGravity(arenaMeshes);
     }
 
-    // しゃがみ処理（Ctrl or C）
-    const wantsCrouch = this.keys.has('ControlLeft') || this.keys.has('ControlRight') || this.keys.has('KeyC');
+    // しゃがみ処理（カスタムキー対応）
+    const crouchCode = keybinds.get('crouch');
+    const wantsCrouch = this.keys.has(crouchCode) || (crouchCode === 'ControlLeft' && this.keys.has('ControlRight'));
     if (wantsCrouch) {
       this.crouching = true;
     } else if (this.crouching) {
@@ -443,14 +478,14 @@ export class PlayerController {
     }
     this.crouchAmount = THREE.MathUtils.lerp(this.crouchAmount, this.crouching ? 1 : 0, 1 - Math.exp(-13 * dt));
 
-    // WASD 移動入力
+    // 移動入力（カスタムキー対応）
     const { forward, right } = this.getHorizontalBasis(_v1, _v2);
     let moveF = 0;
     let moveR = 0;
-    if (this.keys.has('KeyW')) moveF += 1;
-    if (this.keys.has('KeyS')) moveF -= 1;
-    if (this.keys.has('KeyD')) moveR += 1;
-    if (this.keys.has('KeyA')) moveR -= 1;
+    if (this.keys.has(keybinds.get('moveForward'))) moveF += 1;
+    if (this.keys.has(keybinds.get('moveBackward'))) moveF -= 1;
+    if (this.keys.has(keybinds.get('moveRight'))) moveR += 1;
+    if (this.keys.has(keybinds.get('moveLeft'))) moveR -= 1;
 
     const wishDir = new THREE.Vector3()
       .addScaledVector(forward, moveF)
@@ -486,7 +521,9 @@ export class PlayerController {
     }
 
     const wCfg = this.getWeapon();
-    this.sprinting = this.keys.has('ShiftLeft') && !this.crouching && !this.isScoping && moveF > 0;
+    const sprintCode = keybinds.get('sprint');
+    const wantsSprint = this.keys.has(sprintCode) || (sprintCode === 'ShiftLeft' && this.keys.has('ShiftRight'));
+    this.sprinting = wantsSprint && !this.crouching && !this.isScoping && moveF > 0;
     let maxSpeed = this.crouching
       ? PLAYER_CFG.CROUCH_SPEED
       : this.sprinting
@@ -599,27 +636,23 @@ export class PlayerController {
   }
 
   _fireCurrentWeapon(wCfg) {
-    const dir = new THREE.Vector3();
-    this.camera.getWorldDirection(dir);
+    const baseDir = new THREE.Vector3();
+    this.camera.getWorldDirection(baseDir);
 
-    // わずかな拡散（スナイパー・ピストルは超高精度）
-    const spread = this.isScoping ? wCfg.spread * 0.15 : wCfg.spread * (this.crouching ? 0.65 : 1.0);
-    if (spread > 0) {
-      dir.x += (Math.random() - 0.5) * spread;
-      dir.y += (Math.random() - 0.5) * spread;
-      dir.z += (Math.random() - 0.5) * spread;
-      dir.normalize();
-    }
-
-    // 発射位置（カメラ正面の少し先）
-    const origin = this.camera.position.clone().addScaledVector(dir, 0.52);
+    // 複数ペレット武器（Shotgun 6発 / Paint Wave 横3連）＆単発武器の拡散計算
+    const spreadMult = this.isScoping ? 0.15 : (this.crouching ? 0.7 : 1.0);
+    const dirs = computeWeaponShotDirections(baseDir, this.visualUp, wCfg, spreadMult);
+    const shots = dirs.map((d) => ({
+      origin: this.camera.position.clone().addScaledVector(d, 0.52),
+      dir: d,
+    }));
 
     this._vmRecoil = Math.min(0.12, this._vmRecoil + wCfg.recoil * 1.6);
     this.pitch = Math.min(1.48, this.pitch + wCfg.recoil * 0.28);
 
     sound.playShoot(wCfg.id, 0);
     if (this._onShootCallback) {
-      this._onShootCallback({ origin, dir, weaponId: wCfg.id });
+      this._onShootCallback({ shots, origin: shots[0].origin, dir: shots[0].dir, weaponId: wCfg.id });
     }
   }
 
