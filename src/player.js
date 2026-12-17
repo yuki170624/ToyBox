@@ -237,6 +237,20 @@ export class PlayerController {
     if (this._onWeaponChangeCallback) this._onWeaponChangeCallback(idx);
   }
 
+  /**
+   * 一人称トイガンのクリアタンク内のペンキ色を自分のパステルカラーに同期
+   */
+  setInkColor(colorHex) {
+    this.vmMeshes.forEach((m) => {
+      const mat = m.userData?.tankLiquidMat;
+      if (mat) {
+        mat.color.setHex(colorHex);
+        mat.emissive.setHex(colorHex);
+        mat.needsUpdate = true;
+      }
+    });
+  }
+
   setScoping(active) {
     const canZoom = Boolean(this.getWeapon().zoomFov);
     this.isScoping = active && canZoom && this.alive;

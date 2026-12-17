@@ -69,6 +69,13 @@ export class NpcFighter {
     this.cachedShotDir = null;
     this.cachedShotBounces = 0;
     this.moveTarget = null;
+    this.gameRule = 'kill'; // 'kill' | 'turf'
+    this._turfSweep = 0;
+    this._isPaintingShot = false;
+  }
+
+  setGameRule(rule) {
+    this.gameRule = rule === 'turf' ? 'turf' : 'kill';
   }
 
   setDifficulty(diffKey) {
@@ -124,7 +131,10 @@ export class NpcFighter {
 
   _selectWeaponForRange(dist) {
     let idx = 0; // AR
-    if (dist > 22 && this.diffKey !== 'easy') {
+    if (this.gameRule === 'turf') {
+      // ナワバリバトルは塗り効率の高い SMG / AR を積極活用
+      idx = Math.random() < 0.58 ? 1 : 0;
+    } else if (dist > 22 && this.diffKey !== 'easy') {
       idx = Math.random() < 0.6 ? 2 : 3; // SR or Pistol
     } else if (dist < 11) {
       idx = Math.random() < 0.65 ? 1 : 0; // SMG or AR
@@ -135,6 +145,23 @@ export class NpcFighter {
       this.weaponIndex = idx;
       this.figure.setWeapon(WEAPONS[idx].id);
     }
+  }
+
+  /**
+   * ナワバリバトル用：周囲の床・壁・天井・おもちゃ障害物を効率よく塗るスイープ射角を生成
+   */
+  _pickTurfPaintDir() {
+    this._turfSweep += 0.68 + Math.random() * 0.45;
+    const sweepYaw = this._turfSweep;
+    // 床・壁・オブジェクトへランダムに角度を振って1発の跳弾で複数面を塗る
+    const pitchChoices = [-0.42, -0.22, 0.05, 0.28, -0.52];
+    const pitch = pitchChoices[Math.floor(Math.random() * pitchChoices.length)] + (Math.random() - 0.5) * 0.14;
+    const localDir = new THREE.Vector3(
+      -Math.sin(sweepYaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(sweepYaw) * Math.cos(pitch)
+    ).normalize();
+    return localDir.applyQuaternion(this.targetBasisQuat).normalize();
   }
 
   /**
@@ -352,15 +379,26 @@ export class NpcFighter {
 
       const hasLOS = this._hasDirectLOS(eye, targetCenter, arena.raycastMeshes);
       const muzzlePos = this.figure.getMuzzleWorldPosition(new THREE.Vector3());
-      const sol = this._findRicochetSolution(muzzlePos, targetCenter, arena, playerInfo.hitboxes);
+      const sol = playerInfo.alive
+        ? this._findRicochetSolution(muzzlePos, targetCenter, arena, playerInfo.hitboxes)
+        : null;
 
-      if (sol) {
+      if (sol && (this.gameRule === 'kill' || Math.random() < 0.42)) {
         this.cachedShotDir = sol.dir;
         this.cachedShotBounces = sol.bounces;
+        this._isPaintingShot = false;
         this.noShotStreak = 0;
         this._aimTowardsWorldDir(sol.dir);
+      } else if (this.gameRule === 'turf') {
+        // ナワバリバトル：周囲の壁・床・オブジェクトをどんどん塗りまくる！
+        const paintDir = this._pickTurfPaintDir();
+        this.cachedShotDir = paintDir;
+        this._isPaintingShot = true;
+        this.noShotStreak++;
+        this._aimTowardsWorldDir(paintDir);
       } else {
         this.cachedShotDir = null;
+        this._isPaintingShot = false;
         this.noShotStreak++;
         // 射線がなければプレイヤーの方を概ね向いて移動
         this._aimTowardsWorldDir(toPlayer.clone().normalize());
@@ -465,9 +503,10 @@ export class NpcFighter {
       dt,
     });
 
-    // 射撃実行（必ず1反射以上の探索解があるときのみ撃つ！）
-    if (this.cachedShotDir && this.fireCooldown <= 0 && playerInfo.alive) {
-      const jitter = this.cfg.aimJitter;
+    // 射撃実行（キル対戦時は1反射以上の解がある時のみ、ナワバリ時は塗り射撃も積極実行）
+    const canFireTarget = this._isPaintingShot || playerInfo.alive;
+    if (this.cachedShotDir && this.fireCooldown <= 0 && canFireTarget) {
+      const jitter = this._isPaintingShot ? this.cfg.aimJitter + 0.06 : this.cfg.aimJitter;
       const fireDir = this.cachedShotDir.clone();
       fireDir.x += (Math.random() - 0.5) * jitter;
       fireDir.y += (Math.random() - 0.5) * jitter;
@@ -476,7 +515,8 @@ export class NpcFighter {
 
       const muzzle = this.figure.getMuzzleWorldPosition(new THREE.Vector3());
       this.figure.triggerRecoil(wCfg.recoil * 4.5);
-      this.fireCooldown = wCfg.fireRate * this.cfg.fireCooldownMult;
+      const cdMult = this._isPaintingShot ? this.cfg.fireCooldownMult * 1.15 : this.cfg.fireCooldownMult;
+      this.fireCooldown = wCfg.fireRate * cdMult;
 
       sound.playShoot(wCfg.id, distToPlayer);
       if (onShoot) {

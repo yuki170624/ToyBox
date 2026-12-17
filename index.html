@@ -53,34 +53,48 @@
 
   <!-- ==================== IN-GAME HUD ==================== -->
   <div id="hud" class="hidden">
-    <!-- トップ中央スコアボード（5キルLEDピップ付きブロックカウンター） -->
-    <div id="scoreboard">
-      <div class="score-studs score-studs-blue" aria-hidden="true"><i></i><i></i><i></i></div>
-      <div class="score-studs score-studs-red" aria-hidden="true"><i></i><i></i><i></i></div>
+    <!-- トップ中央スコアボード（5キル対戦 ＆ ナワバリバトル両対応） -->
+    <div id="top-hud-stack">
+      <div id="scoreboard">
+        <div class="score-studs score-studs-blue" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="score-studs score-studs-red" aria-hidden="true"><i></i><i></i><i></i></div>
 
-      <div class="score-side score-blue">
-        <div class="score-meta">
-          <span class="score-label">YOU</span>
-          <div id="pips-player" class="score-pips" aria-hidden="true">
-            <i></i><i></i><i></i><i></i><i></i>
+        <div class="score-side score-blue">
+          <div class="score-meta">
+            <span class="score-label">YOU</span>
+            <div id="pips-player" class="score-pips" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+          <span id="score-player" class="score-value">0</span>
+        </div>
+
+        <div class="score-mid">
+          <span id="match-mode-label">VS NPC</span>
+          <span id="score-target-label" class="score-target">FIRST TO 5</span>
+          <span id="turf-timer" class="turf-timer hidden">1:30</span>
+        </div>
+
+        <div class="score-side score-red">
+          <span id="score-enemy" class="score-value">0</span>
+          <div class="score-meta score-meta-right">
+            <span id="enemy-label" class="score-label">NPC</span>
+            <div id="pips-enemy" class="score-pips" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i>
+            </div>
           </div>
         </div>
-        <span id="score-player" class="score-value">0</span>
       </div>
 
-      <div class="score-mid">
-        <span id="match-mode-label">VS NPC</span>
-        <span class="score-target">FIRST TO 5</span>
-      </div>
-
-      <div class="score-side score-red">
-        <span id="score-enemy" class="score-value">0</span>
-        <div class="score-meta score-meta-right">
-          <span id="enemy-label" class="score-label">NPC</span>
-          <div id="pips-enemy" class="score-pips" aria-hidden="true">
-            <i></i><i></i><i></i><i></i><i></i>
-          </div>
+      <!-- ナワバリバトル専用：リアルタイム塗り面積ゲージ -->
+      <div id="turf-bar-wrap" class="turf-bar-wrap hidden">
+        <span id="turf-pct-player" class="turf-pct">50.0%</span>
+        <div class="turf-gauge-track">
+          <div id="turf-fill-player" class="turf-fill-player" style="width: 50%"></div>
+          <div id="turf-fill-enemy" class="turf-fill-enemy" style="width: 50%"></div>
+          <div class="turf-center-mark" aria-hidden="true"></div>
         </div>
+        <span id="turf-pct-enemy" class="turf-pct">50.0%</span>
       </div>
     </div>
 
@@ -469,10 +483,28 @@
 
       <!-- メインモード選択 -->
       <div id="menu-home" class="menu-section">
+        <!-- ルール切替：5キル対戦 / スプラトゥーン風ナワバリバトル -->
+        <div class="mode-block">
+          <div class="section-head">
+            <span class="section-label">GAME RULE</span>
+            <span class="section-pill">パステルインク＆全身同色バトル</span>
+          </div>
+          <div class="rule-switch-row">
+            <button type="button" class="btn btn-rule active" data-rule="kill">
+              <span class="rule-btn-title">5キル対戦（KILL BATTLE）</span>
+              <span class="rule-btn-desc">先に5キルで勝利・跳弾オンリー対決</span>
+            </button>
+            <button type="button" class="btn btn-rule" data-rule="turf">
+              <span class="rule-btn-title">ナワバリバトル（TURF WAR）</span>
+              <span class="rule-btn-desc">90秒で床・壁・おもちゃを多く塗った方が勝ち！</span>
+            </button>
+          </div>
+        </div>
+
         <div class="mode-block">
           <div class="section-head">
             <span class="section-label">VS NPC BATTLE</span>
-            <span class="section-pill">先に 5 キルで勝利</span>
+            <span id="home-rule-pill" class="section-pill">先に 5 キルで勝利</span>
           </div>
 
           <div class="difficulty-row">
@@ -555,9 +587,9 @@
 
         <div class="online-cards">
           <div class="online-card card-host">
-            <div class="team-pill pill-blue">BLUE FIGURE // HOST</div>
+            <div class="team-pill pill-blue">HOST // 部屋作成</div>
             <h3>部屋を作る</h3>
-            <p class="small-note">6桁の部屋コードを発行して対戦相手に共有します。</p>
+            <p class="small-note">現在選択中のルール（<strong id="online-rule-badge">5キル対戦</strong>）で6桁コードを発行します。</p>
             <button id="btn-host-room" class="btn primary">部屋コードを発行</button>
             <div id="host-code-box" class="code-box hidden">
               <span id="host-code-value">------</span>

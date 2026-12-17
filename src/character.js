@@ -8,15 +8,16 @@ const _invMat = new THREE.Matrix4();
 const _splatGeoBlob = new THREE.SphereGeometry(0.032, 10, 8);
 
 /**
- * 純白ソフトビニール／クレイドール風マテリアル
- * マットで柔らかな白い素体にすることで、付着したツヤツヤの濡れペンキが鮮烈に映える
+ * パステルカラーのソフトビニール／クレイドール風マテリアル
+ * 体全体がインクと全く同じパステルカラー（柔らかなマット感）になり、
+ * 相手の別パステル色のツヤツヤ濡れペンキが被弾時に鮮明に映える
  */
-function makeWhiteVinylMaterial() {
+function makePastelVinylMaterial(colorHex = 0x72e8b7) {
   return new THREE.MeshPhysicalMaterial({
-    color: 0xf7f7f5,
+    color: colorHex,
     roughness: 0.56,
     metalness: 0.0,
-    sheen: 0.35,
+    sheen: 0.3,
     sheenRoughness: 0.65,
     sheenColor: new THREE.Color(0xffffff),
     clearcoat: 0.08,
@@ -80,9 +81,9 @@ function createWetPaintMaterial(colorHex, variantIndex) {
  * - 全パーツが厳密一致ヒットボックス（head / body）を持ち、ダメージ被弾箇所にリアルなペンキが付着する
  */
 export class ActionFigure {
-  constructor(ownerId, team = 'blue') {
+  constructor(ownerId, bodyColorHex = 0x72e8b7) {
     this.ownerId = ownerId;
-    this.team = team;
+    this.bodyColorHex = typeof bodyColorHex === 'number' ? bodyColorHex : 0x72e8b7;
     this.root = new THREE.Group();
     this.root.name = `VinylFigure_${ownerId}`;
     this.hitboxMeshes = [];
@@ -90,7 +91,7 @@ export class ActionFigure {
     this._splatSeed = 0;
     this._layer = 0;
 
-    this.vinylMat = makeWhiteVinylMaterial();
+    this.vinylMat = makePastelVinylMaterial(this.bodyColorHex);
 
     // アニメーション内部状態（滑らか補間用）
     this.anim = {
@@ -266,6 +267,21 @@ export class ActionFigure {
   }
 
   /**
+   * 体の色をインクの色と全く同じパステルカラーへ更新
+   */
+  setBodyColor(colorHex) {
+    this.bodyColorHex = colorHex;
+    this.vinylMat.color.setHex(colorHex);
+    this.vinylMat.needsUpdate = true;
+    // 装備中のトイガンのタンク液色も揃える
+    if (this.weaponMesh) {
+      const wid = this.currentWeaponId;
+      this.currentWeaponId = null;
+      this.setWeapon(wid);
+    }
+  }
+
+  /**
    * ダメージを受けた時だけ、弾が当たった部位の表面にスプラトゥーン風のリアルな濡れペンキを付着させる
    */
   applyPaintSplat({ hitMesh, point, normal, colorHex }) {
@@ -287,10 +303,11 @@ export class ActionFigure {
     _dummyObj.rotateZ(Math.random() * Math.PI * 2);
 
     const isHead = targetMesh.userData?.hitbox?.zone === 'head';
+    // インクの量を少し増やして見栄えよく豪快に染める
     const splatDiameter = isHead
-      ? 0.36 + Math.random() * 0.12
-      : 0.27 + Math.random() * 0.09;
-    const decalSize = new THREE.Vector3(splatDiameter, splatDiameter, splatDiameter * 0.85);
+      ? 0.46 + Math.random() * 0.14
+      : 0.35 + Math.random() * 0.12;
+    const decalSize = new THREE.Vector3(splatDiameter, splatDiameter, splatDiameter * 0.9);
 
     try {
       const decalGeo = new DecalGeometry(targetMesh, point, _dummyObj.rotation, decalSize);
@@ -400,7 +417,7 @@ export class ActionFigure {
     if (this.weaponMesh) {
       this.weaponMount.remove(this.weaponMesh);
     }
-    this.weaponMesh = buildToyGunMesh(weaponId);
+    this.weaponMesh = buildToyGunMesh(weaponId, this.bodyColorHex);
     this.weaponMesh.scale.setScalar(0.88);
     this.weaponMesh.traverse((obj) => obj.layers.set(this._layer));
     this.weaponMount.add(this.weaponMesh);

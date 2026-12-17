@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildToyboxArena } from './arena.js';
+import { ArenaPaintManager } from './paint.js';
 import { ProjectileManager } from './weapons.js';
 import { ActionFigure, FigureEffectsManager } from './character.js';
 import { PlayerController } from './player.js';
@@ -7,7 +8,15 @@ import { NpcFighter } from './ai.js';
 import { PeerNetwork, normalizeRoomCode } from './network.js';
 import { HudManager } from './hud.js';
 import { sound } from './audio.js';
-import { PLAYER_CFG, DIFFICULTIES, WEAPONS } from './constants.js';
+import {
+  PLAYER_CFG,
+  TURF_CFG,
+  DIFFICULTIES,
+  WEAPONS,
+  PASTEL_PALETTE,
+  pickDistinctPastelPair,
+  getPastelById,
+} from './constants.js';
 
 // ===== レンダラー＆シーン初期化 =====
 const container = document.getElementById('game-container');
@@ -25,6 +34,7 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 scene.add(camera);
 
 const arena = buildToyboxArena(scene, renderer);
+const arenaPaint = new ArenaPaintManager(scene);
 const projectiles = new ProjectileManager(scene);
 const figEffects = new FigureEffectsManager(scene);
 const hud = new HudManager();
@@ -32,13 +42,13 @@ const net = new PeerNetwork();
 
 const player = new PlayerController(camera, scene, renderer.domElement);
 
-// プレイヤー自身の厳密ヒットボックス用フィギュア（レイヤー1に配置し一人称カメラには非表示、レイキャストには完全一致）
-const playerFigure = new ActionFigure('player', 'blue');
+// プレイヤー自身の厳密ヒットボックス用フィギュア（レイヤー1に配置し一人称カメラには非表示）
+const playerFigure = new ActionFigure('player', PASTEL_PALETTE[0].hex);
 playerFigure.setLayer(1);
 scene.add(playerFigure.root);
 
-// 対戦相手（NPC または オンライン相手 / 練習ターゲット）のフィギュア
-let enemyFigure = new ActionFigure('enemy', 'red');
+// 対戦相手（NPC / オンライン相手 / 練習ターゲット）のフィギュア
+let enemyFigure = new ActionFigure('enemy', PASTEL_PALETTE[1].hex);
 scene.add(enemyFigure.root);
 enemyFigure.setVisible(false);
 
@@ -46,17 +56,23 @@ const npc = new NpcFighter(enemyFigure, 'normal');
 
 // ===== ゲーム状態 =====
 const state = {
-  mode: 'title',        // 'title' | 'npc' | 'online' | 'practice'
+  mode: 'title',            // 'title' | 'npc' | 'online' | 'practice'
+  selectedRule: 'kill',     // タイトル画面で選択中のルール: 'kill' | 'turf'
+  rule: 'kill',             // 現在の試合ルール: 'kill' | 'turf'
   difficulty: 'normal',
   paused: false,
   matchOver: false,
   playerScore: 0,
   enemyScore: 0,
-  localRole: 'host',    // オンライン時: 'host'(青) | 'guest'(赤)
+  turfTimeLeft: TURF_CFG.DURATION,
+  playerColor: PASTEL_PALETTE[0],
+  enemyColor: PASTEL_PALETTE[1],
+  localRole: 'host',        // オンライン時: 'host' | 'guest'
   playerRespawnTimer: 0,
   enemyRespawnTimer: 0,
   practiceEnemyHp: PLAYER_CFG.MAX_HP,
   netSendAccum: 0,
+  turfSyncAccum: 0,
 };
 
 // オンライン相手の滑らか補間状態
@@ -75,9 +91,18 @@ const remote = {
   hasData: false,
 };
 
-function rebuildEnemyFigure(team) {
+function applyMatchColors(playerCol, enemyCol) {
+  state.playerColor = playerCol;
+  state.enemyColor = enemyCol;
+  playerFigure.setBodyColor(playerCol.hex);
+  enemyFigure.setBodyColor(enemyCol.hex);
+  player.setInkColor(playerCol.hex);
+  hud.setTeamColors(playerCol, enemyCol);
+}
+
+function rebuildEnemyFigure(colorHex) {
   scene.remove(enemyFigure.root);
-  enemyFigure = new ActionFigure('enemy', team);
+  enemyFigure = new ActionFigure('enemy', colorHex);
   scene.add(enemyFigure.root);
   npc.figure = enemyFigure;
 }
@@ -116,22 +141,45 @@ function syncPlayerFigure(dt) {
   playerFigure.root.updateMatrixWorld(true);
 }
 
+function setSelectedRule(rule) {
+  state.selectedRule = rule === 'turf' ? 'turf' : 'kill';
+  document.querySelectorAll('.btn-rule').forEach((btn) => {
+    btn.classList.toggle('active', btn.getAttribute('data-rule') === state.selectedRule);
+  });
+  const homePill = document.getElementById('home-rule-pill');
+  const onlineBadge = document.getElementById('online-rule-badge');
+  if (state.selectedRule === 'turf') {
+    if (homePill) homePill.textContent = '90秒で多く塗った方が勝利！';
+    if (onlineBadge) onlineBadge.textContent = 'ナワバリバトル（90秒）';
+  } else {
+    if (homePill) homePill.textContent = '先に 5 キルで勝利';
+    if (onlineBadge) onlineBadge.textContent = '5キル対戦';
+  }
+}
+
 // ===== マッチ開始・リマッチ =====
 function startNpcMatch(diffKey) {
   sound.ensure();
   net.disconnect();
   state.mode = 'npc';
+  state.rule = state.selectedRule;
   state.difficulty = diffKey;
   state.paused = false;
   state.matchOver = false;
   state.playerScore = 0;
   state.enemyScore = 0;
+  state.turfTimeLeft = TURF_CFG.DURATION;
   state.playerRespawnTimer = 0;
   state.enemyRespawnTimer = 0;
 
-  rebuildEnemyFigure('red');
+  const [pCol, eCol] = pickDistinctPastelPair();
+  rebuildEnemyFigure(eCol.hex);
+  applyMatchColors(pCol, eCol);
   playerFigure.clearPaint();
+  arenaPaint.clear();
+
   npc.setDifficulty(diffKey);
+  npc.setGameRule(state.rule);
 
   projectiles.clearAll();
   player.enabled = true;
@@ -140,8 +188,13 @@ function startNpcMatch(diffKey) {
   syncPlayerFigure(0.016);
 
   hud.showScreen('playing');
-  hud.setModeInfo(DIFFICULTIES[diffKey].label, 'NPC');
+  hud.setRuleDisplay(state.rule);
+  hud.setModeInfo(
+    state.rule === 'turf' ? `TURF // ${diffKey.toUpperCase()}` : DIFFICULTIES[diffKey].label,
+    'NPC'
+  );
   hud.setScores(0, 0);
+  hud.setTurfProgress(state.turfTimeLeft, 50, 50);
   hud.setHp(player.hp);
   hud.setWeapon(player.weaponIndex);
   hud.setGravity(player.up, 0);
@@ -153,14 +206,19 @@ function startPracticeMode() {
   sound.ensure();
   net.disconnect();
   state.mode = 'practice';
+  state.rule = state.selectedRule;
   state.paused = false;
   state.matchOver = false;
   state.playerScore = 0;
   state.enemyScore = 0;
+  state.turfTimeLeft = TURF_CFG.DURATION;
   state.practiceEnemyHp = PLAYER_CFG.MAX_HP;
 
-  rebuildEnemyFigure('red');
+  const [pCol, eCol] = pickDistinctPastelPair();
+  rebuildEnemyFigure(eCol.hex);
+  applyMatchColors(pCol, eCol);
   playerFigure.clearPaint();
+  arenaPaint.clear();
   enemyFigure.setVisible(true);
   enemyFigure.root.position.set(-7.2, 0, -9.2);
   enemyFigure.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI * 0.18);
@@ -175,8 +233,10 @@ function startPracticeMode() {
   syncPlayerFigure(0.016);
 
   hud.showScreen('playing');
-  hud.setModeInfo('PRACTICE', 'DUMMY');
+  hud.setRuleDisplay(state.rule);
+  hud.setModeInfo(state.rule === 'turf' ? 'TURF PRACTICE' : 'PRACTICE', 'DUMMY');
   hud.setScores(0, 0);
+  hud.setTurfProgress(state.turfTimeLeft, 50, 50);
   hud.setHp(player.hp);
   hud.setWeapon(player.weaponIndex);
   hud.setGravity(player.up, 0);
@@ -184,7 +244,7 @@ function startPracticeMode() {
   player.requestPointerLock();
 }
 
-function startOnlineMatch(role, roomCode) {
+function startOnlineMatch(role, roomCode, config = null) {
   sound.ensure();
   state.mode = 'online';
   state.localRole = role;
@@ -192,12 +252,30 @@ function startOnlineMatch(role, roomCode) {
   state.matchOver = false;
   state.playerScore = 0;
   state.enemyScore = 0;
+  state.turfTimeLeft = TURF_CFG.DURATION;
   state.playerRespawnTimer = 0;
   state.enemyRespawnTimer = 0;
+  state.turfSyncAccum = 0;
 
-  // ホストは青、ゲストは赤（敵はその逆の色）
-  rebuildEnemyFigure(role === 'host' ? 'red' : 'blue');
+  let pCol;
+  let eCol;
+  if (config) {
+    state.rule = config.rule === 'turf' ? 'turf' : 'kill';
+    const hostCol = getPastelById(config.hostColorId);
+    const guestCol = getPastelById(config.guestColorId);
+    pCol = role === 'host' ? hostCol : guestCol;
+    eCol = role === 'host' ? guestCol : hostCol;
+  } else {
+    state.rule = state.selectedRule;
+    const [c1, c2] = pickDistinctPastelPair();
+    pCol = c1;
+    eCol = c2;
+  }
+
+  rebuildEnemyFigure(eCol.hex);
+  applyMatchColors(pCol, eCol);
   playerFigure.clearPaint();
+  arenaPaint.clear();
   enemyFigure.setVisible(true);
 
   const mySpawn = arena.spawnPoints[role === 'host' ? 0 : 1];
@@ -218,8 +296,13 @@ function startOnlineMatch(role, roomCode) {
   enemyFigure.root.quaternion.copy(remote.targetQuat);
 
   hud.showScreen('playing');
-  hud.setModeInfo(`1V1 // ${roomCode}`, role === 'host' ? 'GUEST' : 'HOST');
+  hud.setRuleDisplay(state.rule);
+  hud.setModeInfo(
+    state.rule === 'turf' ? `TURF // ${roomCode}` : `1V1 // ${roomCode}`,
+    role === 'host' ? 'GUEST' : 'HOST'
+  );
   hud.setScores(0, 0);
+  hud.setTurfProgress(state.turfTimeLeft, 50, 50);
   hud.setHp(player.hp);
   hud.setWeapon(player.weaponIndex);
   hud.setGravity(player.up, 0);
@@ -237,12 +320,13 @@ function returnToTitle() {
   player.exitPointerLock();
   enemyFigure.setVisible(false);
   projectiles.clearAll();
+  arenaPaint.clear();
   hud.setScope(false);
   hud.setResumeHint(false);
   hud.showScreen('home');
 }
 
-function triggerMatchEnd(playerWon, detail) {
+function triggerMatchEnd(playerWon, detail, customScoreText = null) {
   state.matchOver = true;
   player.enabled = false;
   player.setScoping(false);
@@ -250,6 +334,27 @@ function triggerMatchEnd(playerWon, detail) {
   hud.setScope(false);
   hud.setResumeHint(false);
   hud.showResult(playerWon, state.playerScore, state.enemyScore, detail);
+  if (customScoreText && hud.resultScore) {
+    hud.resultScore.textContent = customScoreText;
+  }
+}
+
+function finishTurfMatch() {
+  if (state.matchOver) return;
+  const stats = arenaPaint.getTurfStats();
+  const won = stats.playerCells >= stats.enemyCells;
+  hud.showKillBanner('FINISH! TIME UP!', '#ffe873');
+  const scoreLabel = `${stats.playerPct.toFixed(1)}% - ${stats.enemyPct.toFixed(1)}%`;
+  const detail = won
+    ? `ナワバリバトル勝利！ あなたの塗りエリア: ${stats.playerCells} pt / 相手: ${stats.enemyCells} pt（キル ${state.playerScore}-${state.enemyScore}）`
+    : `ナワバリバトル敗北… あなたの塗りエリア: ${stats.playerCells} pt / 相手: ${stats.enemyCells} pt（キル ${state.playerScore}-${state.enemyScore}）`;
+
+  state.matchOver = true;
+  setTimeout(() => {
+    if (state.mode !== 'title') {
+      triggerMatchEnd(won, detail, scoreLabel);
+    }
+  }, 1100);
 }
 
 // ===== キル＆ダメージ処理 =====
@@ -264,27 +369,20 @@ function handlePlayerKilled(bounces, zone) {
   sound.playShatter();
   figEffects.spawnShatter(playerFigure, player.up.clone().negate());
 
-  if (state.mode === 'npc') {
+  if (state.mode === 'npc' || state.mode === 'online') {
     state.enemyScore += 1;
     hud.setScores(state.playerScore, state.enemyScore);
-    hud.showKillBanner(`SHATTERED BY ${bounces}x RICOCHET!`, '#ff6b7a');
-    if (state.enemyScore >= PLAYER_CFG.WIN_SCORE) {
+    hud.showKillBanner(`SPLATTED BY ${bounces}x ${zone === 'head' ? 'HEADSHOT ' : ''}RICOCHET!`, state.enemyColor.css);
+
+    if (state.rule === 'kill' && state.enemyScore >= PLAYER_CFG.WIN_SCORE) {
       setTimeout(() => {
-        if (state.mode === 'npc' && !state.matchOver) {
-          triggerMatchEnd(false, `難易度 ${state.difficulty.toUpperCase()} のNPCに敗北しました。`);
-        }
-      }, 1400);
-    } else {
-      state.playerRespawnTimer = 2.1;
-    }
-  } else if (state.mode === 'online') {
-    state.enemyScore += 1;
-    hud.setScores(state.playerScore, state.enemyScore);
-    hud.showKillBanner(`SHATTERED BY ${bounces}x ${zone === 'head' ? 'HEADSHOT ' : ''}RICOCHET!`, '#ff6b7a');
-    if (state.enemyScore >= PLAYER_CFG.WIN_SCORE) {
-      setTimeout(() => {
-        if (state.mode === 'online' && !state.matchOver) {
-          triggerMatchEnd(false, 'オンライン1v1で敗北しました。リマッチに挑戦しよう！');
+        if ((state.mode === 'npc' || state.mode === 'online') && !state.matchOver) {
+          triggerMatchEnd(
+            false,
+            state.mode === 'npc'
+              ? `難易度 ${state.difficulty.toUpperCase()} のNPCに敗北しました。`
+              : 'オンライン1v1で敗北しました。リマッチに挑戦しよう！'
+          );
         }
       }, 1300);
     } else {
@@ -299,19 +397,19 @@ function handleEnemyKilled(bounces, zone) {
   figEffects.spawnShatter(enemyFigure, downVec);
   enemyFigure.setVisible(false);
 
-  const label = `${bounces}x RICOCHET${zone === 'head' ? ' HEADSHOT' : ''} KILL!`;
-  hud.showKillBanner(label, '#ffd93d');
+  const label = `${bounces}x RICOCHET${zone === 'head' ? ' HEADSHOT' : ''} SPLAT!`;
+  hud.showKillBanner(label, state.playerColor.css);
 
   if (state.mode === 'npc') {
     npc.alive = false;
     state.playerScore += 1;
     hud.setScores(state.playerScore, state.enemyScore);
-    if (state.playerScore >= PLAYER_CFG.WIN_SCORE) {
+    if (state.rule === 'kill' && state.playerScore >= PLAYER_CFG.WIN_SCORE) {
       setTimeout(() => {
         if (state.mode === 'npc' && !state.matchOver) {
           triggerMatchEnd(true, `難易度 ${state.difficulty.toUpperCase()} のNPCに勝利しました！`);
         }
-      }, 1400);
+      }, 1300);
     } else {
       state.enemyRespawnTimer = 2.1;
     }
@@ -323,7 +421,7 @@ function handleEnemyKilled(bounces, zone) {
     remote.alive = false;
     state.playerScore += 1;
     hud.setScores(state.playerScore, state.enemyScore);
-    if (state.playerScore >= PLAYER_CFG.WIN_SCORE) {
+    if (state.rule === 'kill' && state.playerScore >= PLAYER_CFG.WIN_SCORE) {
       setTimeout(() => {
         if (state.mode === 'online' && !state.matchOver) {
           triggerMatchEnd(true, 'オンライン1v1に勝利しました！');
@@ -342,6 +440,7 @@ player.setCallbacks({
       dir,
       weaponId,
       ownerId: 'player',
+      inkColor: state.playerColor.hex,
       isLocalAuthoritative: true,
     });
     if (state.mode === 'online' && net.connected) {
@@ -350,6 +449,7 @@ player.setCallbacks({
         origin: [origin.x, origin.y, origin.z],
         dir: [dir.x, dir.y, dir.z],
         weaponId,
+        inkColor: state.playerColor.hex,
       });
     }
   },
@@ -392,12 +492,24 @@ net.onHostReady = (code) => {
 };
 
 net.onConnected = (role, code) => {
-  startOnlineMatch(role, code);
+  if (role === 'host') {
+    const [hostCol, guestCol] = pickDistinctPastelPair();
+    const cfg = {
+      rule: state.selectedRule,
+      hostColorId: hostCol.id,
+      guestColorId: guestCol.id,
+    };
+    net.send({ type: 'matchStart', ...cfg });
+    startOnlineMatch('host', code, cfg);
+  } else {
+    // ゲストはホストからの matchStart を受け取るまで暫定開始し、受信即同期
+    startOnlineMatch('guest', code, null);
+  }
 };
 
 net.onDisconnected = () => {
   if (state.mode === 'online') {
-    hud.showKillBanner('OPPONENT DISCONNECTED', '#ff6b7a');
+    hud.showKillBanner('OPPONENT DISCONNECTED', '#ff9eb5');
     setTimeout(() => {
       if (state.mode === 'online') returnToTitle();
     }, 1800);
@@ -406,7 +518,13 @@ net.onDisconnected = () => {
 
 net.onMessage = (msg) => {
   if (!msg || typeof msg !== 'object') return;
-  if (msg.type === 'state') {
+  if (msg.type === 'matchStart') {
+    startOnlineMatch(state.localRole, net.roomCode, msg);
+  } else if (msg.type === 'turfSync') {
+    if (state.rule === 'turf' && typeof msg.timeLeft === 'number') {
+      state.turfTimeLeft = msg.timeLeft;
+    }
+  } else if (msg.type === 'state') {
     remote.targetPos.set(msg.pos[0], msg.pos[1], msg.pos[2]);
     remote.targetQuat.set(msg.quat[0], msg.quat[1], msg.quat[2], msg.quat[3]);
     remote.up.set(msg.up[0], msg.up[1], msg.up[2]);
@@ -441,6 +559,7 @@ net.onMessage = (msg) => {
       dir,
       weaponId: msg.weaponId,
       ownerId: 'enemy',
+      inkColor: typeof msg.inkColor === 'number' ? msg.inkColor : state.enemyColor.hex,
       isLocalAuthoritative: false,
     });
   } else if (msg.type === 'hit') {
@@ -449,12 +568,12 @@ net.onMessage = (msg) => {
       sound.playPlasticDeflect(0);
       return;
     }
-    if (msg.point && msg.normal && msg.paintColor) {
+    if (msg.point && msg.normal) {
       playerFigure.applyPaintSplat({
         hitMesh: null,
         point: new THREE.Vector3(msg.point[0], msg.point[1], msg.point[2]),
         normal: new THREE.Vector3(msg.normal[0], msg.normal[1], msg.normal[2]),
-        colorHex: msg.paintColor,
+        colorHex: typeof msg.paintColor === 'number' ? msg.paintColor : state.enemyColor.hex,
       });
     }
     sound.playPaintSplat(0);
@@ -471,11 +590,17 @@ net.onMessage = (msg) => {
     figEffects.spawnMagnetLanding(p, u);
     sound.playGravityShift();
   } else if (msg.type === 'rematch') {
-    startOnlineMatch(state.localRole, net.roomCode);
+    startOnlineMatch(state.localRole, net.roomCode, msg.config || null);
   }
 };
 
 // ===== UI ボタンイベント =====
+document.querySelectorAll('.btn-rule').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setSelectedRule(btn.getAttribute('data-rule') || 'kill');
+  });
+});
+
 document.querySelectorAll('.btn-diff').forEach((btn) => {
   btn.addEventListener('click', () => {
     const diff = btn.getAttribute('data-diff') || 'normal';
@@ -522,7 +647,7 @@ document.getElementById('btn-copy-link')?.addEventListener('click', () => {
   const url = `${window.location.origin}${window.location.pathname}?room=${code}`;
   if (navigator.clipboard) {
     navigator.clipboard.writeText(url).then(() => {
-      hud.setOnlineStatus(`招待URLをコピーしました！（※別PCで開くには GitHub Pages または LAN IP のURLを使用してください）`, false);
+      hud.setOnlineStatus('招待URLをコピーしました！（※別PCで開くには GitHub Pages または LAN IP のURLを使用してください）', false);
     }).catch(() => {});
   }
 });
@@ -572,8 +697,14 @@ function doRematch() {
   } else if (state.mode === 'practice') {
     startPracticeMode();
   } else if (state.mode === 'online' && net.connected) {
-    net.send({ type: 'rematch' });
-    startOnlineMatch(state.localRole, net.roomCode);
+    const [hostCol, guestCol] = pickDistinctPastelPair();
+    const cfg = {
+      rule: state.rule,
+      hostColorId: hostCol.id,
+      guestColorId: guestCol.id,
+    };
+    net.send({ type: 'rematch', config: cfg });
+    startOnlineMatch(state.localRole, net.roomCode, cfg);
   } else {
     returnToTitle();
   }
@@ -584,7 +715,7 @@ document.getElementById('btn-result-rematch')?.addEventListener('click', doRemat
 document.getElementById('btn-back-title')?.addEventListener('click', returnToTitle);
 document.getElementById('btn-result-title')?.addEventListener('click', returnToTitle);
 
-// ポーズ切替＆キャンバスクリックでポインターロック復帰
+// ポーズ切替＆テスト射撃ショートカット
 window.addEventListener('keydown', (e) => {
   if (state.mode === 'title' || state.matchOver) return;
   if (e.code === 'Escape' || e.code === 'KeyP') {
@@ -601,7 +732,6 @@ window.addEventListener('keydown', (e) => {
       player.requestPointerLock();
     }
   }
-  // 非ロック時でもテスト射撃しやすいショートカット（KeyF）
   if (e.code === 'KeyF' && !state.paused && player.alive && !player.isLocked) {
     const dir = new THREE.Vector3();
     camera.getWorldDirection(dir);
@@ -613,6 +743,7 @@ window.addEventListener('keydown', (e) => {
       dir,
       weaponId: wCfg.id,
       ownerId: 'player',
+      inkColor: state.playerColor.hex,
       isLocalAuthoritative: true,
     });
   }
@@ -630,8 +761,20 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-// デバッグ参照
-window.__TOYBOX__ = { scene, camera, arena, player, npc, enemyFigure, projectiles, net, state, WEAPONS };
+window.__TOYBOX__ = {
+  scene,
+  camera,
+  arena,
+  arenaPaint,
+  player,
+  npc,
+  playerFigure,
+  enemyFigure,
+  projectiles,
+  net,
+  state,
+  WEAPONS,
+};
 
 // ===== メインゲームループ =====
 const clock = new THREE.Clock();
@@ -643,7 +786,6 @@ function animate() {
   elapsed += dt;
 
   if (state.mode === 'title') {
-    // タイトル背景：子供部屋アリーナを優雅に俯瞰
     camera.position.set(
       Math.cos(elapsed * 0.14) * 18.5,
       8.0 + Math.sin(elapsed * 0.2) * 2.2,
@@ -656,8 +798,32 @@ function animate() {
     return;
   }
 
-  // リスポーンタイマー処理
   if (!state.paused && !state.matchOver) {
+    // ナワバリバトル：制限時間カウントダウン＆リアルタイム塗りゲージ更新
+    if (state.rule === 'turf') {
+      const stats = arenaPaint.getTurfStats();
+      if (state.mode === 'npc' || state.mode === 'online') {
+        state.turfTimeLeft = Math.max(0, state.turfTimeLeft - dt);
+        hud.setTurfProgress(state.turfTimeLeft, stats.playerPct, stats.enemyPct);
+
+        if (state.mode === 'online' && state.localRole === 'host' && net.connected) {
+          state.turfSyncAccum += dt;
+          if (state.turfSyncAccum >= 1.0) {
+            state.turfSyncAccum = 0;
+            net.send({ type: 'turfSync', timeLeft: state.turfTimeLeft });
+          }
+        }
+
+        if (state.turfTimeLeft <= 0) {
+          finishTurfMatch();
+        }
+      } else {
+        // Practice モードでもリアルタイム塗りゲージの挙動を確認可能（時間切れなし）
+        hud.setTurfProgress(state.turfTimeLeft, stats.playerPct, stats.enemyPct);
+      }
+    }
+
+    // リスポーンタイマー処理
     if (state.playerRespawnTimer > 0) {
       state.playerRespawnTimer -= dt;
       if (state.playerRespawnTimer <= 0) {
@@ -707,6 +873,7 @@ function animate() {
             dir,
             weaponId,
             ownerId: 'enemy',
+            inkColor: state.enemyColor.hex,
             isLocalAuthoritative: true,
           });
         },
@@ -724,7 +891,6 @@ function animate() {
         dt,
       });
     } else if (state.mode === 'online') {
-      // リモート相手の滑らか補間＆多関節アニメーション再現
       const alpha = 1 - Math.exp(-15 * dt);
       enemyFigure.root.position.lerp(remote.targetPos, alpha);
       enemyFigure.root.quaternion.slerp(remote.targetQuat, alpha);
@@ -739,7 +905,6 @@ function animate() {
       });
       enemyFigure.root.updateMatrixWorld(true);
 
-      // 自分の状態を約30Hzで送信
       state.netSendAccum += dt;
       if (state.netSendAccum >= 1 / 30 && net.connected) {
         state.netSendAccum = 0;
@@ -761,7 +926,7 @@ function animate() {
       }
     }
 
-    // 弾丸＆跳弾ヒット判定更新
+    // 弾丸＆跳弾ヒット判定＋フィールド全面ペイント更新
     projectiles.update(
       dt,
       arena.raycastMeshes,
@@ -774,10 +939,9 @@ function animate() {
       },
       camera.position,
       (hit) => {
-        // 自分が撃った弾が敵に命中
         if (hit.ownerId === 'player' && hit.isLocalAuthoritative) {
           if (hit.bounces === 0) {
-            hud.showHitMarker('zero', '0 BOUNCE // NO DAMAGE', '#b3c0d4');
+            hud.showHitMarker('zero', '0 BOUNCE // NO DAMAGE', state.playerColor.css);
             if (state.mode === 'online' && net.connected) {
               net.send({ type: 'hit', bounces: 0, damage: 0, zone: hit.zone });
             }
@@ -785,11 +949,10 @@ function animate() {
           }
 
           sound.playHit(hit.zone === 'head', hit.bounces);
-          const color = hit.zone === 'head' ? '#ffd93d' : hit.bounces >= 3 ? '#ff2e93' : '#25e5ff';
           hud.showHitMarker(
             hit.zone === 'head' ? 'head' : 'bounce',
             `${hit.bounces}x RICOCHET${hit.zone === 'head' ? ' HEADSHOT' : ''} -${hit.damage}`,
-            color
+            state.playerColor.css
           );
 
           if (state.mode === 'npc' && npc.alive) {
@@ -814,13 +977,8 @@ function animate() {
               handleEnemyKilled(hit.bounces, hit.zone);
             }
           }
-        }
-        // NPCの弾がプレイヤーに命中（オンライン時は相手からの 'hit' イベントで処理）
-        else if (hit.ownerId === 'enemy' && state.mode === 'npc' && player.alive) {
-          if (hit.bounces === 0) {
-            // 直撃0ダメージ：硬質プラスチック弾かれ音のみ（すでにProjectileManagerが再生）
-            return;
-          }
+        } else if (hit.ownerId === 'enemy' && state.mode === 'npc' && player.alive) {
+          if (hit.bounces === 0) return;
           player.hp = Math.max(0, player.hp - hit.damage);
           hud.setHp(player.hp);
           hud.flashDamage();
@@ -828,6 +986,10 @@ function animate() {
             handlePlayerKilled(hit.bounces, hit.zone);
           }
         }
+      },
+      // 床・壁・天井・積み木・ブロックなどすべての着弾箇所をリアルペンキで塗装！
+      (surfaceHit) => {
+        arenaPaint.paintSurface(surfaceHit);
       }
     );
   }

@@ -232,19 +232,31 @@ kbd {
   z-index: 20;
 }
 
-/* ---------- トップ中央：ブロック型スコアボード ---------- */
-#scoreboard {
+/* ---------- トップ中央：ブロック型スコアボード＆ナワバリゲージ ---------- */
+#top-hud-stack {
+  --p-col: #72e8b7;
+  --p-dark: #38b583;
+  --e-col: #ff9eb5;
+  --e-dark: #d96380;
   position: absolute;
-  top: 20px;
+  top: 18px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  align-items: stretch;
-  border-radius: 16px;
-  filter: drop-shadow(0 10px 20px rgba(18, 26, 46, 0.28));
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
-/* 上部の立体ブロックポッチ（スタッド） */
+#scoreboard {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-radius: 16px;
+  filter: drop-shadow(0 10px 20px rgba(18, 26, 46, 0.26));
+}
+
+/* 上部の立体ブロックポッチ（スタッド：パステルチーム色連動） */
 .score-studs {
   position: absolute;
   top: -7px;
@@ -262,12 +274,12 @@ kbd {
   border-radius: 5px 5px 0 0;
 }
 .score-studs-blue i {
-  background: linear-gradient(90deg, var(--blue-hi), var(--blue) 65%, var(--blue-dark));
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--p-col) 60%, #fff), var(--p-col) 65%, var(--p-dark));
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.7);
 }
 .score-studs-red i {
-  background: linear-gradient(90deg, var(--red-hi), var(--red) 65%, var(--red-dark));
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--e-col) 60%, #fff), var(--e-col) 65%, var(--e-dark));
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.7);
 }
 
 .score-side {
@@ -275,26 +287,26 @@ kbd {
   align-items: center;
   gap: 12px;
   padding: 8px 16px 11px;
-  color: #fff;
+  color: #1e2436;
   min-width: 126px;
 }
 
 .score-blue {
   justify-content: space-between;
-  background: linear-gradient(180deg, var(--blue-hi) 0%, var(--blue) 75%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--p-col) 55%, #fff) 0%, var(--p-col) 78%);
   border-radius: 15px 0 0 15px;
-  border: 1.5px solid rgba(15, 35, 95, 0.35);
+  border: 1.5px solid rgba(30, 36, 54, 0.24);
   border-right: none;
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), inset 0 -4px 0 var(--blue-dark);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.75), inset 0 -4px 0 var(--p-dark);
 }
 
 .score-red {
   justify-content: space-between;
-  background: linear-gradient(180deg, var(--red-hi) 0%, var(--red) 75%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--e-col) 55%, #fff) 0%, var(--e-col) 78%);
   border-radius: 0 15px 15px 0;
-  border: 1.5px solid rgba(95, 15, 30, 0.35);
+  border: 1.5px solid rgba(30, 36, 54, 0.24);
   border-left: none;
-  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.5), inset 0 -4px 0 var(--red-dark);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.75), inset 0 -4px 0 var(--e-dark);
 }
 
 .score-meta {
@@ -1751,6 +1763,132 @@ kbd {
   color: var(--ink);
 }
 
+/* ---------- ナワバリバトル（TURF WAR）専用HUD＆ルール選択 ---------- */
+.turf-timer {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.05;
+  color: #2b1d00;
+}
+
+.turf-timer.urgent {
+  color: #c91234;
+  animation: turf-urgent 0.5s ease-in-out infinite;
+}
+
+@keyframes turf-urgent {
+  50% { transform: scale(1.16); }
+}
+
+.turf-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 390px;
+  max-width: 90vw;
+  padding: 6px 12px 8px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--shell-top) 0%, var(--shell-bot) 100%);
+  border: 1.5px solid rgba(30, 36, 54, 0.22);
+  box-shadow:
+    inset 0 2px 0 #ffffff,
+    inset 0 -3px 0 var(--shell-edge),
+    0 8px 18px rgba(18, 26, 46, 0.24);
+}
+
+.turf-pct {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  min-width: 46px;
+  text-align: center;
+  color: var(--ink);
+}
+
+.turf-gauge-track {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--tray-dark);
+  padding: 2px;
+  display: flex;
+  overflow: hidden;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.55);
+}
+
+.turf-fill-player {
+  height: 100%;
+  border-radius: 999px 0 0 999px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--p-col) 50%, #fff), var(--p-col));
+  transition: width 0.2s ease-out;
+}
+
+.turf-fill-enemy {
+  height: 100%;
+  border-radius: 0 999px 999px 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--e-col) 50%, #fff), var(--e-col));
+  transition: width 0.2s ease-out;
+}
+
+.turf-center-mark {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.85);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.rule-switch-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btn-rule {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 14px 12px;
+  text-align: left;
+  --c: #ffffff;
+  --c2: #f1e9da;
+  --d: #cbc0aa;
+  --t: var(--ink);
+}
+
+.btn-rule.active[data-rule="kill"] {
+  --c: #9ce0ff;
+  --c2: #7fd4ff;
+  --d: #3b9cd6;
+  --t: #142842;
+}
+
+.btn-rule.active[data-rule="turf"] {
+  --c: #a5f3d0;
+  --c2: #72e8b7;
+  --d: #38b583;
+  --t: #123628;
+}
+
+.rule-btn-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.rule-btn-desc {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
 /* 狭い画面向けのレスポンシブ調整 */
 @media (max-width: 660px) {
   .menu-panel {
@@ -1766,7 +1904,8 @@ kbd {
   }
   .difficulty-row,
   .online-row,
-  .online-cards {
+  .online-cards,
+  .rule-switch-row {
     grid-template-columns: 1fr;
   }
 }

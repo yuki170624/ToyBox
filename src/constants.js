@@ -21,12 +21,51 @@ export const PLAYER_CFG = {
   WIN_SCORE: 5,
 };
 
-// 反射回数に応じた色・倍率
+export const TURF_CFG = {
+  DURATION: 90, // ナワバリバトル制限時間（秒）
+};
+
+// 全モード共通のパステルカラーパレット（白インクは一切使わない）
+export const PASTEL_PALETTE = [
+  { id: 'mint',     name: 'MINT',     hex: 0x72e8b7, css: '#72e8b7', darkCss: '#38b583', hue: 155 },
+  { id: 'peach',    name: 'PEACH',    hex: 0xff9eb5, css: '#ff9eb5', darkCss: '#d96380', hue: 345 },
+  { id: 'sky',      name: 'SKY',      hex: 0x7fd4ff, css: '#7fd4ff', darkCss: '#3b9cd6', hue: 200 },
+  { id: 'lemon',    name: 'LEMON',    hex: 0xffe873, css: '#ffe873', darkCss: '#d4b328', hue: 50  },
+  { id: 'lavender', name: 'LAVENDER', hex: 0xc7a6ff, css: '#c7a6ff', darkCss: '#8f69d6', hue: 262 },
+  { id: 'apricot',  name: 'APRICOT',  hex: 0xffba82, css: '#ffba82', darkCss: '#d98443', hue: 27  },
+  { id: 'lime',     name: 'LIME',     hex: 0xb8f27c, css: '#b8f27c', darkCss: '#7ec43d', hue: 90  },
+  { id: 'coral',    name: 'CORAL',    hex: 0xff9c94, css: '#ff9c94', darkCss: '#d6625a', hue: 4   },
+];
+
+export function getPastelById(id) {
+  return PASTEL_PALETTE.find((c) => c.id === id) || PASTEL_PALETTE[0];
+}
+
+export function getPastelByHex(hex) {
+  return PASTEL_PALETTE.find((c) => c.hex === hex) || PASTEL_PALETTE[0];
+}
+
+/**
+ * 色相が十分離れた見分けやすい2つのパステルカラーをランダム抽選
+ */
+export function pickDistinctPastelPair() {
+  const i1 = Math.floor(Math.random() * PASTEL_PALETTE.length);
+  const c1 = PASTEL_PALETTE[i1];
+  const candidates = PASTEL_PALETTE.filter((c) => {
+    const diff = Math.abs(c.hue - c1.hue);
+    const circDiff = Math.min(diff, 360 - diff);
+    return circDiff >= 80;
+  });
+  const c2 = candidates[Math.floor(Math.random() * candidates.length)] || PASTEL_PALETTE[(i1 + 3) % PASTEL_PALETTE.length];
+  return [c1, c2];
+}
+
+// 反射回数に応じた倍率・ラベル（色は各プレイヤー／チームのパステルカラーを使用・白インク不使用）
 export const BOUNCE_STYLE = [
-  { color: 0xe6edf5, emissive: 0x99aabb, label: 'DIRECT (0 DMG)', dmgMult: 0.0, speedMult: 1.0 },
-  { color: 0x25e5ff, emissive: 0x00c8ff, label: '1x RICOCHET',    dmgMult: 1.0, speedMult: 1.22 },
-  { color: 0xffd93d, emissive: 0xffb700, label: '2x BANK SHOT',   dmgMult: 1.48, speedMult: 1.46 },
-  { color: 0xff2e93, emissive: 0xff176b, label: '3x+ HYPER BOUNCE', dmgMult: 2.0, speedMult: 1.72 },
+  { label: 'DIRECT (0 DMG)',  dmgMult: 0.0,  speedMult: 1.0  },
+  { label: '1x RICOCHET',     dmgMult: 1.0,  speedMult: 1.22 },
+  { label: '2x BANK SHOT',    dmgMult: 1.48, speedMult: 1.46 },
+  { label: '3x+ HYPER BOUNCE', dmgMult: 2.0, speedMult: 1.72 },
 ];
 
 export function getBounceStyle(bounces) {

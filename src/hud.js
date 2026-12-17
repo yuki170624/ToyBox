@@ -12,11 +12,19 @@ export class HudManager {
     this.menuPause = document.getElementById('menu-pause');
     this.menuResult = document.getElementById('menu-result');
 
+    this.topHudStack = document.getElementById('top-hud-stack');
     this.scorePlayer = document.getElementById('score-player');
     this.scoreEnemy = document.getElementById('score-enemy');
     this.pipsPlayer = Array.from(document.querySelectorAll('#pips-player i'));
     this.pipsEnemy = Array.from(document.querySelectorAll('#pips-enemy i'));
     this.matchModeLabel = document.getElementById('match-mode-label');
+    this.scoreTargetLabel = document.getElementById('score-target-label');
+    this.turfTimerEl = document.getElementById('turf-timer');
+    this.turfBarWrap = document.getElementById('turf-bar-wrap');
+    this.turfFillPlayer = document.getElementById('turf-fill-player');
+    this.turfFillEnemy = document.getElementById('turf-fill-enemy');
+    this.turfPctPlayer = document.getElementById('turf-pct-player');
+    this.turfPctEnemy = document.getElementById('turf-pct-enemy');
     this.enemyLabel = document.getElementById('enemy-label');
 
     this.hpCard = document.getElementById('hp-card');
@@ -111,6 +119,42 @@ export class HudManager {
   setModeInfo(modeLabel, enemyName) {
     this.matchModeLabel.textContent = modeLabel;
     this.enemyLabel.textContent = enemyName;
+  }
+
+  /**
+   * ランダム選出されたパステルカラー（体色＆インク色）をHUDスコアボード＆塗りゲージへ反映
+   */
+  setTeamColors(playerCol, enemyCol) {
+    if (!this.topHudStack || !playerCol || !enemyCol) return;
+    this.topHudStack.style.setProperty('--p-col', playerCol.css);
+    this.topHudStack.style.setProperty('--p-dark', playerCol.darkCss);
+    this.topHudStack.style.setProperty('--e-col', enemyCol.css);
+    this.topHudStack.style.setProperty('--e-dark', enemyCol.darkCss);
+  }
+
+  setRuleDisplay(rule) {
+    const isTurf = rule === 'turf';
+    if (this.turfBarWrap) this.turfBarWrap.classList.toggle('hidden', !isTurf);
+    if (this.turfTimerEl) this.turfTimerEl.classList.toggle('hidden', !isTurf);
+    if (this.scoreTargetLabel) this.scoreTargetLabel.classList.toggle('hidden', isTurf);
+    this.pipsPlayer.forEach((p) => { p.parentElement.classList.toggle('hidden', isTurf); });
+    this.pipsEnemy.forEach((p) => { p.parentElement.classList.toggle('hidden', isTurf); });
+  }
+
+  setTurfProgress(timeLeftSec, playerPct, enemyPct) {
+    if (this.turfTimerEl) {
+      const t = Math.max(0, Math.ceil(timeLeftSec));
+      const m = Math.floor(t / 60);
+      const s = t % 60;
+      this.turfTimerEl.textContent = `${m}:${String(s).padStart(2, '0')}`;
+      this.turfTimerEl.classList.toggle('urgent', t <= 10 && t > 0);
+    }
+    const pStr = `${playerPct.toFixed(1)}%`;
+    const eStr = `${enemyPct.toFixed(1)}%`;
+    if (this.turfFillPlayer) this.turfFillPlayer.style.width = `${playerPct}%`;
+    if (this.turfFillEnemy) this.turfFillEnemy.style.width = `${enemyPct}%`;
+    if (this.turfPctPlayer) this.turfPctPlayer.textContent = pStr;
+    if (this.turfPctEnemy) this.turfPctEnemy.textContent = eStr;
   }
 
   setScores(playerScore, enemyScore) {
