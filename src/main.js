@@ -4,7 +4,7 @@ import { ProjectileManager } from './weapons.js';
 import { ActionFigure, FigureEffectsManager } from './character.js';
 import { PlayerController } from './player.js';
 import { NpcFighter } from './ai.js';
-import { PeerNetwork } from './network.js';
+import { PeerNetwork, normalizeRoomCode } from './network.js';
 import { HudManager } from './hud.js';
 import { sound } from './audio.js';
 import { PLAYER_CFG, DIFFICULTIES, WEAPONS } from './constants.js';
@@ -386,6 +386,11 @@ net.onStatus = (msg, isErr) => {
   hud.setOnlineStatus(msg, isErr);
 };
 
+net.onHostReady = (code) => {
+  hud.setHostCode(code);
+  document.getElementById('btn-copy-link')?.classList.remove('hidden');
+};
+
 net.onConnected = (role, code) => {
   startOnlineMatch(role, code);
 };
@@ -485,18 +490,21 @@ document.getElementById('btn-practice')?.addEventListener('click', () => {
 document.getElementById('btn-open-online')?.addEventListener('click', () => {
   sound.ensure();
   hud.setHostCode(null);
+  document.getElementById('btn-copy-link')?.classList.add('hidden');
   hud.setOnlineStatus('部屋を作成するか、相手の部屋コードを入力して参加してください。', false);
   hud.showScreen('online');
 });
 
 document.getElementById('btn-online-back')?.addEventListener('click', () => {
   net.disconnect();
+  document.getElementById('btn-copy-link')?.classList.add('hidden');
   hud.showScreen('home');
 });
 
 document.getElementById('btn-host-room')?.addEventListener('click', () => {
-  const code = net.hostRoom();
-  if (code) hud.setHostCode(code);
+  hud.setHostCode(null);
+  document.getElementById('btn-copy-link')?.classList.add('hidden');
+  net.hostRoom();
 });
 
 document.getElementById('btn-copy-code')?.addEventListener('click', () => {
@@ -508,16 +516,48 @@ document.getElementById('btn-copy-code')?.addEventListener('click', () => {
   }
 });
 
+document.getElementById('btn-copy-link')?.addEventListener('click', () => {
+  const code = net.roomCode;
+  if (!code) return;
+  const url = `${window.location.origin}${window.location.pathname}?room=${code}`;
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(url).then(() => {
+      hud.setOnlineStatus(`招待URLをコピーしました！（※別PCで開くには GitHub Pages または LAN IP のURLを使用してください）`, false);
+    }).catch(() => {});
+  }
+});
+
+hud.joinCodeInput?.addEventListener('input', () => {
+  const cleaned = normalizeRoomCode(hud.joinCodeInput.value).slice(0, 6);
+  if (hud.joinCodeInput.value !== cleaned) {
+    hud.joinCodeInput.value = cleaned;
+  }
+});
+
 document.getElementById('btn-join-room')?.addEventListener('click', () => {
-  const code = hud.joinCodeInput.value;
+  const code = normalizeRoomCode(hud.joinCodeInput.value);
+  hud.joinCodeInput.value = code.slice(0, 6);
   net.joinRoom(code);
 });
 
 hud.joinCodeInput?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
-    net.joinRoom(hud.joinCodeInput.value);
+    const code = normalizeRoomCode(hud.joinCodeInput.value);
+    hud.joinCodeInput.value = code.slice(0, 6);
+    net.joinRoom(code);
   }
 });
+
+// URLに ?room=XXXXXX がある場合はオンラインロビーを自動で開いてコードを入力
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const invitedRoom = normalizeRoomCode(params.get('room') || '').slice(0, 6);
+  if (invitedRoom.length >= 4 && hud.joinCodeInput) {
+    hud.joinCodeInput.value = invitedRoom;
+    hud.setOnlineStatus(`招待コード ${invitedRoom} を読み込みました。「参加」を押して対戦開始！`, false);
+    hud.showScreen('online');
+  }
+})();
 
 document.getElementById('btn-resume-game')?.addEventListener('click', () => {
   state.paused = false;

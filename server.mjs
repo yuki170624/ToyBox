@@ -1,5 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,6 +42,15 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`RICOCHET // TOYBOX dev server running at http://127.0.0.1:${PORT}/`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`RICOCHET // TOYBOX dev server running:`);
+  console.log(`  Local:   http://127.0.0.1:${PORT}/`);
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const iface of nets[name] || []) {
+      if (iface.family === 'IPv4' && !iface.internal) {
+        console.log(`  Network: http://${iface.address}:${PORT}/`);
+      }
+    }
+  }
 });

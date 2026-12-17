@@ -16,7 +16,7 @@
       }
     }
   </script>
-  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js';document.head.appendChild(s);"></script>
 </head>
 <body>
   <div id="game-container"></div>
@@ -563,6 +563,7 @@
               <span id="host-code-value">------</span>
               <button id="btn-copy-code" class="btn-mini">コピー</button>
             </div>
+            <button id="btn-copy-link" class="btn btn-ghost hidden" style="padding:8px 12px;font-size:12px;">招待URLをコピー（自動入力）</button>
           </div>
 
           <div class="online-card card-guest">
@@ -570,7 +571,7 @@
             <h3>部屋に参加</h3>
             <p class="small-note">ホストから受け取った6桁コードを入力して開始します。</p>
             <div class="join-row">
-              <input id="join-code-input" type="text" maxlength="6" placeholder="AB12CD" autocomplete="off" />
+              <input id="join-code-input" type="text" maxlength="12" placeholder="AB12CD" autocomplete="off" />
               <button id="btn-join-room" class="btn btn-accent">参加</button>
             </div>
           </div>
