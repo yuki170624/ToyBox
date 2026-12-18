@@ -21,6 +21,216 @@
 <body>
   <div id="game-container"></div>
 
+  <!-- 8種カラフルプラスチック・トイガンのフルカラー立体SVG定義（ロードアウト画面＆HUD共用） -->
+  <svg class="toygun-svg-defs" aria-hidden="true" width="0" height="0">
+    <defs>
+      <linearGradient id="pg-blue" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#8ec5ff" />
+        <stop offset="22%" stop-color="#3b8cff" />
+        <stop offset="75%" stop-color="#1964e8" />
+        <stop offset="100%" stop-color="#0f3fa8" />
+      </linearGradient>
+      <linearGradient id="pg-green" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#8ef7b8" />
+        <stop offset="22%" stop-color="#26d96e" />
+        <stop offset="75%" stop-color="#10ad50" />
+        <stop offset="100%" stop-color="#097535" />
+      </linearGradient>
+      <linearGradient id="pg-purple" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#c9a9ff" />
+        <stop offset="22%" stop-color="#8f55ff" />
+        <stop offset="75%" stop-color="#6b2be0" />
+        <stop offset="100%" stop-color="#4815a6" />
+      </linearGradient>
+      <linearGradient id="pg-red" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ff9ead" />
+        <stop offset="22%" stop-color="#ff4b68" />
+        <stop offset="75%" stop-color="#e02243" />
+        <stop offset="100%" stop-color="#9e112a" />
+      </linearGradient>
+      <linearGradient id="pg-yellow" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#fff3a1" />
+        <stop offset="25%" stop-color="#ffd438" />
+        <stop offset="78%" stop-color="#f5a800" />
+        <stop offset="100%" stop-color="#c27800" />
+      </linearGradient>
+      <linearGradient id="pg-cyan" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#aef4ff" />
+        <stop offset="25%" stop-color="#2be0ff" />
+        <stop offset="78%" stop-color="#00a8db" />
+        <stop offset="100%" stop-color="#00739e" />
+      </linearGradient>
+      <linearGradient id="pg-lime" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#d8ff8a" />
+        <stop offset="30%" stop-color="#8ce823" />
+        <stop offset="85%" stop-color="#5bb308" />
+        <stop offset="100%" stop-color="#3c7d00" />
+      </linearGradient>
+      <linearGradient id="pg-orange" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffc285" />
+        <stop offset="25%" stop-color="#ff801f" />
+        <stop offset="78%" stop-color="#e65500" />
+        <stop offset="100%" stop-color="#a83800" />
+      </linearGradient>
+      <linearGradient id="pg-white" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff" />
+        <stop offset="55%" stop-color="#eef3fa" />
+        <stop offset="100%" stop-color="#c3cee0" />
+      </linearGradient>
+      <linearGradient id="pg-dark" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#51607a" />
+        <stop offset="50%" stop-color="#2e394d" />
+        <stop offset="100%" stop-color="#19202e" />
+      </linearGradient>
+      <linearGradient id="pg-glass" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78" />
+        <stop offset="40%" stop-color="#dff8ff" stop-opacity="0.22" />
+        <stop offset="100%" stop-color="#9ad8f5" stop-opacity="0.45" />
+      </linearGradient>
+      <linearGradient id="pg-pink" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffadd6" />
+        <stop offset="25%" stop-color="#f752a6" />
+        <stop offset="78%" stop-color="#d41f7b" />
+        <stop offset="100%" stop-color="#8f0d50" />
+      </linearGradient>
+      <linearGradient id="pg-mint" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#b4ffe0" />
+        <stop offset="25%" stop-color="#34e0a1" />
+        <stop offset="78%" stop-color="#0ea870" />
+        <stop offset="100%" stop-color="#076e49" />
+      </linearGradient>
+
+      <symbol id="toy-gun-ar" viewBox="0 0 124 64">
+        <path d="M6 25 C6 22,9 20,13 20 L29 22 L29 38 L12 41 C8 41,6 38,6 34 Z" fill="url(#pg-white)" stroke="#1d2c4a" stroke-width="1.6" />
+        <path d="M35 35 L46 35 L41 55 C40 58,33 58,32 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+        <path d="M58 35 L71 35 L76 54 C77 57,68 59,65 55 Z" fill="url(#pg-lime)" stroke="#1f4a08" stroke-width="1.6" />
+        <rect x="46" y="13" width="12" height="5" rx="2" fill="url(#pg-yellow)" stroke="#6e4400" stroke-width="1.3" />
+        <rect x="36" y="3" width="34" height="13" rx="6.5" fill="#00d8ff" />
+        <path d="M37 9 Q45 6,53 9 T69 9 L69 10 C69 13.5,66 16,62.5 16 L43.5 16 C40 16,37 13.5,37 10 Z" fill="#00a6db" />
+        <rect x="36" y="3" width="34" height="13" rx="6.5" fill="url(#pg-glass)" stroke="#1b4d78" stroke-width="1.5" />
+        <rect x="40" y="5" width="22" height="3" rx="1.5" fill="#ffffff" opacity="0.85" />
+        <rect x="88" y="23" width="18" height="9" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+        <rect x="25" y="17" width="66" height="21" rx="9.5" fill="url(#pg-blue)" stroke="#0e3178" stroke-width="1.7" />
+        <rect x="64" y="21" width="28" height="14" rx="6" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.5" />
+        <rect x="30" y="20" width="32" height="3.5" rx="1.75" fill="#ffffff" opacity="0.65" />
+        <rect x="68" y="23" width="19" height="2.6" rx="1.3" fill="#ffffff" opacity="0.7" />
+        <circle cx="33" cy="31" r="1.7" fill="#0c2b6b" />
+        <circle cx="56" cy="31" r="1.7" fill="#0c2b6b" />
+        <rect x="104" y="20" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+        <rect x="107" y="22.5" width="8" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
+      </symbol>
+
+      <symbol id="toy-gun-smg" viewBox="0 0 124 64">
+        <path d="M32 33 L44 33 L39 54 C38 57,30 57,29 53 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+        <rect x="59" y="33" width="14" height="6" rx="2" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.4" />
+        <circle cx="66" cy="48" r="12.5" fill="#ffe600" />
+        <path d="M54 49 Q60 46,66 49 T78 49 A12.5 12.5 0 0 1 54 49 Z" fill="#ff9d00" />
+        <circle cx="66" cy="48" r="12.5" fill="url(#pg-glass)" stroke="#1b5436" stroke-width="1.6" />
+        <ellipse cx="61" cy="42" rx="4.5" ry="2.3" transform="rotate(-25 61 42)" fill="#ffffff" opacity="0.85" />
+        <rect x="84" y="21" width="14" height="9" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+        <rect x="22" y="14" width="66" height="23" rx="11" fill="url(#pg-green)" stroke="#085928" stroke-width="1.7" />
+        <rect x="30" y="10" width="46" height="9" rx="4.5" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.5" />
+        <rect x="34" y="12" width="36" height="2.6" rx="1.3" fill="#ffffff" opacity="0.75" />
+        <rect x="28" y="21" width="48" height="3.2" rx="1.6" fill="#ffffff" opacity="0.52" />
+        <circle cx="31" cy="30" r="1.8" fill="#074d22" />
+        <circle cx="76" cy="30" r="1.8" fill="#074d22" />
+        <rect x="96" y="18" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+        <rect x="99" y="20.5" width="8" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
+      </symbol>
+
+      <symbol id="toy-gun-sr" viewBox="0 0 124 64">
+        <path d="M3 26 C3 23,6 21,10 21 L26 23 L26 38 L9 41 C5 41,3 38,3 34 Z" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.6" />
+        <path d="M31 35 L41 35 L37 53 C36 56,29 56,28 52 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+        <rect x="47" y="35" width="26" height="10" rx="5" fill="#ff2e93" />
+        <rect x="47" y="35" width="26" height="10" rx="5" fill="url(#pg-glass)" stroke="#3e127a" stroke-width="1.5" />
+        <rect x="51" y="37" width="17" height="2.4" rx="1.2" fill="#ffffff" opacity="0.8" />
+        <rect x="37" y="13" width="5" height="7" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
+        <rect x="58" y="13" width="5" height="7" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
+        <path d="M29 5 L72 6 L72 14 L29 15 Z" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.6" />
+        <rect x="33" y="7" width="34" height="2.5" rx="1.2" fill="#ffffff" opacity="0.75" />
+        <rect x="78" y="24" width="29" height="7.5" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+        <rect x="22" y="18" width="60" height="19" rx="9" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.7" />
+        <rect x="28" y="21" width="46" height="3.2" rx="1.6" fill="#ffffff" opacity="0.6" />
+        <circle cx="29" cy="31" r="1.7" fill="#2c0b6e" />
+        <circle cx="73" cy="31" r="1.7" fill="#2c0b6e" />
+        <rect x="105" y="20.5" width="16" height="14.5" rx="4" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+        <rect x="108" y="23" width="10" height="2.8" rx="1.4" fill="#ffffff" opacity="0.65" />
+      </symbol>
+
+      <symbol id="toy-gun-pistol" viewBox="0 0 124 64">
+        <path d="M36 33 L53 33 L46 56 C45 59,33 59,32 54 Z" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.7" />
+        <path d="M38 38 L42 38 L38 52 L35 52 Z" fill="#ffffff" opacity="0.5" />
+        <path d="M51 35 L64 35 C65 43,59 45,50 44" fill="none" stroke="#f5a800" stroke-width="3.2" stroke-linecap="round" />
+        <circle cx="56" cy="11" r="8" fill="#00e5ff" />
+        <circle cx="56" cy="11" r="8" fill="url(#pg-glass)" stroke="#801329" stroke-width="1.5" />
+        <ellipse cx="53.5" cy="8" rx="3" ry="1.6" transform="rotate(-22 53.5 8)" fill="#ffffff" opacity="0.88" />
+        <rect x="28" y="15" width="58" height="22" rx="10.5" fill="url(#pg-red)" stroke="#7a0c22" stroke-width="1.7" />
+        <rect x="35" y="15" width="42" height="7.5" rx="3.75" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.4" />
+        <rect x="39" y="16.8" width="33" height="2.3" rx="1.15" fill="#ffffff" opacity="0.78" />
+        <rect x="34" y="25" width="43" height="3" rx="1.5" fill="#ffffff" opacity="0.48" />
+        <circle cx="36" cy="31" r="1.7" fill="#6e091d" />
+        <circle cx="76" cy="31" r="1.7" fill="#6e091d" />
+        <rect x="84" y="18.5" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+        <rect x="87" y="21" width="8" height="2.8" rx="1.4" fill="#ffffff" opacity="0.68" />
+      </symbol>
+
+      <symbol id="toy-gun-shotgun" viewBox="0 0 124 64">
+        <path d="M5 24 C5 21,8 19,12 19 L27 21 L27 38 L11 41 C7 41,5 38,5 34 Z" fill="url(#pg-white)" stroke="#1d2c4a" stroke-width="1.6" />
+        <path d="M32 35 L43 35 L38 54 C37 57,30 57,29 53 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+        <rect x="38" y="4" width="32" height="12" rx="6" fill="#2be0ff" />
+        <rect x="38" y="4" width="32" height="12" rx="6" fill="url(#pg-glass)" stroke="#1b4d78" stroke-width="1.5" />
+        <rect x="42" y="6" width="20" height="2.8" rx="1.4" fill="#ffffff" opacity="0.85" />
+        <rect x="54" y="34" width="38" height="11" rx="5.5" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.6" />
+        <rect x="64" y="35.5" width="18" height="8" rx="3" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
+        <rect x="80" y="20" width="22" height="13" rx="4" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+        <rect x="24" y="15" width="60" height="22" rx="10" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.7" />
+        <rect x="30" y="18" width="44" height="3.5" rx="1.75" fill="#ffffff" opacity="0.68" />
+        <path d="M100 18 L118 13 L118 39 L100 34 Z" fill="url(#pg-red)" stroke="#7a0c22" stroke-width="1.6" />
+        <rect x="103" y="19" width="11" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
+      </symbol>
+
+      <symbol id="toy-gun-launcher" viewBox="0 0 124 64">
+        <path d="M26 36 L39 36 L34 56 C33 59,25 59,24 55 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+        <path d="M64 36 L75 36 L79 53 C80 56,72 58,69 54 Z" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
+        <circle cx="52" cy="14" r="12.5" fill="#ff7ae5" />
+        <circle cx="52" cy="14" r="12.5" fill="url(#pg-glass)" stroke="#4815a6" stroke-width="1.6" />
+        <ellipse cx="47" cy="9" rx="4.5" ry="2.2" transform="rotate(-24 47 9)" fill="#ffffff" opacity="0.88" />
+        <rect x="16" y="15" width="74" height="26" rx="12" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.7" />
+        <rect x="26" y="14" width="14" height="28" rx="4" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
+        <rect x="68" y="14" width="13" height="28" rx="4" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
+        <rect x="42" y="19" width="24" height="3.8" rx="1.9" fill="#ffffff" opacity="0.72" />
+        <path d="M88 18 L116 10 L116 46 L88 38 Z" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.7" />
+        <rect x="112" y="9" width="7" height="38" rx="3.5" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
+      </symbol>
+
+      <symbol id="toy-gun-disc" viewBox="0 0 124 64">
+        <path d="M28 34 L41 34 L36 55 C35 58,27 58,26 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+        <rect x="34" y="6" width="38" height="12" rx="6" fill="#00f0ff" />
+        <rect x="34" y="6" width="38" height="12" rx="6" fill="url(#pg-glass)" stroke="#084f6e" stroke-width="1.5" />
+        <rect x="40" y="9" width="26" height="3" rx="1.5" fill="#ffffff" opacity="0.85" />
+        <rect x="18" y="17" width="76" height="20" rx="10" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.7" />
+        <rect x="26" y="22" width="60" height="9" rx="4.5" fill="url(#pg-pink)" stroke="#7a0c42" stroke-width="1.4" />
+        <rect x="30" y="24" width="46" height="2.6" rx="1.3" fill="#ffffff" opacity="0.72" />
+        <rect x="92" y="19" width="16" height="16" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
+        <rect x="106" y="24.5" width="14" height="5" rx="2.5" fill="#72e8b7" stroke="#1b5436" stroke-width="1.3" />
+      </symbol>
+
+      <symbol id="toy-gun-wave" viewBox="0 0 124 64">
+        <path d="M26 35 L38 35 L33 55 C32 58,25 58,24 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
+        <rect x="34" y="4" width="34" height="11" rx="5.5" fill="#72e8b7" />
+        <rect x="34" y="4" width="34" height="11" rx="5.5" fill="url(#pg-glass)" stroke="#076e49" stroke-width="1.5" />
+        <rect x="39" y="6.5" width="22" height="2.5" rx="1.25" fill="#ffffff" opacity="0.82" />
+        <rect x="18" y="16" width="58" height="22" rx="10.5" fill="url(#pg-pink)" stroke="#7a0c42" stroke-width="1.7" />
+        <rect x="25" y="19" width="42" height="3.2" rx="1.6" fill="#ffffff" opacity="0.65" />
+        <rect x="70" y="12" width="24" height="30" rx="8" fill="url(#pg-mint)" stroke="#076e49" stroke-width="1.6" />
+        <rect x="74" y="16" width="14" height="3" rx="1.5" fill="#ffffff" opacity="0.7" />
+        <rect x="93" y="13" width="18" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
+        <rect x="93" y="23.5" width="22" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
+        <rect x="93" y="34" width="18" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
+      </symbol>
+    </defs>
+  </svg>
+
   <!-- スナイパースコープオーバーレイ（トイ・オプティカルスコープ） -->
   <div id="scope-overlay" class="hidden" aria-hidden="true">
     <div class="scope-vignette"></div>
@@ -171,273 +381,8 @@
       </div>
     </div>
 
-    <!-- 右下：リアル光沢カラフルプラスチック・トイガンラック -->
-    <div id="hud-bottom-right" data-active-weapon="0">
-      <!-- 4種カラフルプラスチック・トイガンのフルカラー立体SVG定義 -->
-      <svg class="toygun-svg-defs" aria-hidden="true" width="0" height="0">
-        <defs>
-          <!-- プラスチック円筒・曲面シェーディンググラデーション -->
-          <linearGradient id="pg-blue" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#8ec5ff" />
-            <stop offset="22%" stop-color="#3b8cff" />
-            <stop offset="75%" stop-color="#1964e8" />
-            <stop offset="100%" stop-color="#0f3fa8" />
-          </linearGradient>
-          <linearGradient id="pg-green" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#8ef7b8" />
-            <stop offset="22%" stop-color="#26d96e" />
-            <stop offset="75%" stop-color="#10ad50" />
-            <stop offset="100%" stop-color="#097535" />
-          </linearGradient>
-          <linearGradient id="pg-purple" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#c9a9ff" />
-            <stop offset="22%" stop-color="#8f55ff" />
-            <stop offset="75%" stop-color="#6b2be0" />
-            <stop offset="100%" stop-color="#4815a6" />
-          </linearGradient>
-          <linearGradient id="pg-red" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#ff9ead" />
-            <stop offset="22%" stop-color="#ff4b68" />
-            <stop offset="75%" stop-color="#e02243" />
-            <stop offset="100%" stop-color="#9e112a" />
-          </linearGradient>
-          <linearGradient id="pg-yellow" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#fff3a1" />
-            <stop offset="25%" stop-color="#ffd438" />
-            <stop offset="78%" stop-color="#f5a800" />
-            <stop offset="100%" stop-color="#c27800" />
-          </linearGradient>
-          <linearGradient id="pg-cyan" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#aef4ff" />
-            <stop offset="25%" stop-color="#2be0ff" />
-            <stop offset="78%" stop-color="#00a8db" />
-            <stop offset="100%" stop-color="#00739e" />
-          </linearGradient>
-          <linearGradient id="pg-lime" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#d8ff8a" />
-            <stop offset="30%" stop-color="#8ce823" />
-            <stop offset="85%" stop-color="#5bb308" />
-            <stop offset="100%" stop-color="#3c7d00" />
-          </linearGradient>
-          <linearGradient id="pg-orange" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#ffc285" />
-            <stop offset="25%" stop-color="#ff801f" />
-            <stop offset="78%" stop-color="#e65500" />
-            <stop offset="100%" stop-color="#a83800" />
-          </linearGradient>
-          <linearGradient id="pg-white" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#ffffff" />
-            <stop offset="55%" stop-color="#eef3fa" />
-            <stop offset="100%" stop-color="#c3cee0" />
-          </linearGradient>
-          <linearGradient id="pg-dark" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#51607a" />
-            <stop offset="50%" stop-color="#2e394d" />
-            <stop offset="100%" stop-color="#19202e" />
-          </linearGradient>
-          <linearGradient id="pg-glass" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.78" />
-            <stop offset="40%" stop-color="#dff8ff" stop-opacity="0.22" />
-            <stop offset="100%" stop-color="#9ad8f5" stop-opacity="0.45" />
-          </linearGradient>
-          <linearGradient id="pg-pink" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#ffadd6" />
-            <stop offset="25%" stop-color="#f752a6" />
-            <stop offset="78%" stop-color="#d41f7b" />
-            <stop offset="100%" stop-color="#8f0d50" />
-          </linearGradient>
-          <linearGradient id="pg-mint" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#b4ffe0" />
-            <stop offset="25%" stop-color="#34e0a1" />
-            <stop offset="78%" stop-color="#0ea870" />
-            <stop offset="100%" stop-color="#076e49" />
-          </linearGradient>
-
-          <!-- 1. TOY ASSAULT (ブルー×イエロー×ライム＋上部シアンペイントタンク) -->
-          <symbol id="toy-gun-ar" viewBox="0 0 124 64">
-            <!-- ホワイトストック -->
-            <path d="M6 25 C6 22,9 20,13 20 L29 22 L29 38 L12 41 C8 41,6 38,6 34 Z" fill="url(#pg-white)" stroke="#1d2c4a" stroke-width="1.6" />
-            <!-- ダークグリップ -->
-            <path d="M35 35 L46 35 L41 55 C40 58,33 58,32 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
-            <!-- ライムマガジン -->
-            <path d="M58 35 L71 35 L76 54 C77 57,68 59,65 55 Z" fill="url(#pg-lime)" stroke="#1f4a08" stroke-width="1.6" />
-            <!-- 上部クリアペイントタンク（シアンインク入り） -->
-            <rect x="46" y="13" width="12" height="5" rx="2" fill="url(#pg-yellow)" stroke="#6e4400" stroke-width="1.3" />
-            <rect x="36" y="3" width="34" height="13" rx="6.5" fill="#00d8ff" />
-            <path d="M37 9 Q45 6,53 9 T69 9 L69 10 C69 13.5,66 16,62.5 16 L43.5 16 C40 16,37 13.5,37 10 Z" fill="#00a6db" />
-            <rect x="36" y="3" width="34" height="13" rx="6.5" fill="url(#pg-glass)" stroke="#1b4d78" stroke-width="1.5" />
-            <rect x="40" y="5" width="22" height="3" rx="1.5" fill="#ffffff" opacity="0.85" />
-            <!-- ホワイトバレル -->
-            <rect x="88" y="23" width="18" height="9" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
-            <!-- ブルー光沢メインボディ -->
-            <rect x="25" y="17" width="66" height="21" rx="9.5" fill="url(#pg-blue)" stroke="#0e3178" stroke-width="1.7" />
-            <!-- イエローハンドガード -->
-            <rect x="64" y="21" width="28" height="14" rx="6" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.5" />
-            <!-- プラスチック鏡面ハイライト＆成形ビス -->
-            <rect x="30" y="20" width="32" height="3.5" rx="1.75" fill="#ffffff" opacity="0.65" />
-            <rect x="68" y="23" width="19" height="2.6" rx="1.3" fill="#ffffff" opacity="0.7" />
-            <circle cx="33" cy="31" r="1.7" fill="#0c2b6b" />
-            <circle cx="56" cy="31" r="1.7" fill="#0c2b6b" />
-            <!-- セーフティオレンジ銃口キャップ -->
-            <rect x="104" y="20" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
-            <rect x="107" y="22.5" width="8" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
-          </symbol>
-
-          <!-- 2. TOY SMG (ビビッドグリーン×イエロー×シアン＋丸型下部ペイントボトル) -->
-          <symbol id="toy-gun-smg" viewBox="0 0 124 64">
-            <!-- グリップ -->
-            <path d="M32 33 L44 33 L39 54 C38 57,30 57,29 53 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
-            <!-- 下部丸型クリアペイントボトル（イエロー＆オレンジペンキ） -->
-            <rect x="59" y="33" width="14" height="6" rx="2" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.4" />
-            <circle cx="66" cy="48" r="12.5" fill="#ffe600" />
-            <path d="M54 49 Q60 46,66 49 T78 49 A12.5 12.5 0 0 1 54 49 Z" fill="#ff9d00" />
-            <circle cx="66" cy="48" r="12.5" fill="url(#pg-glass)" stroke="#1b5436" stroke-width="1.6" />
-            <ellipse cx="61" cy="42" rx="4.5" ry="2.3" transform="rotate(-25 61 42)" fill="#ffffff" opacity="0.85" />
-            <!-- ホワイトショートバレル -->
-            <rect x="84" y="21" width="14" height="9" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
-            <!-- エメラルドグリーン丸みボディ -->
-            <rect x="22" y="14" width="66" height="23" rx="11" fill="url(#pg-green)" stroke="#085928" stroke-width="1.7" />
-            <!-- イエロートップレールカバー -->
-            <rect x="30" y="10" width="46" height="9" rx="4.5" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.5" />
-            <!-- 光沢ハイライト＆ビス -->
-            <rect x="34" y="12" width="36" height="2.6" rx="1.3" fill="#ffffff" opacity="0.75" />
-            <rect x="28" y="21" width="48" height="3.2" rx="1.6" fill="#ffffff" opacity="0.52" />
-            <circle cx="31" cy="30" r="1.8" fill="#074d22" />
-            <circle cx="76" cy="30" r="1.8" fill="#074d22" />
-            <!-- オレンジ銃口ノズル -->
-            <rect x="96" y="18" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
-            <rect x="99" y="20.5" width="8" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
-          </symbol>
-
-          <!-- 3. TOY SNIPER (パープル×シアン光学スコープ×イエロー＋マゼンタペイントタンク) -->
-          <symbol id="toy-gun-sr" viewBox="0 0 124 64">
-            <!-- イエローストック -->
-            <path d="M3 26 C3 23,6 21,10 21 L26 23 L26 38 L9 41 C5 41,3 38,3 34 Z" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.6" />
-            <!-- グリップ -->
-            <path d="M31 35 L41 35 L37 53 C36 56,29 56,28 52 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
-            <!-- 下部マゼンタペンキクリアチューブ -->
-            <rect x="47" y="35" width="26" height="10" rx="5" fill="#ff2e93" />
-            <rect x="47" y="35" width="26" height="10" rx="5" fill="url(#pg-glass)" stroke="#3e127a" stroke-width="1.5" />
-            <rect x="51" y="37" width="17" height="2.4" rx="1.2" fill="#ffffff" opacity="0.8" />
-            <!-- スコープマウント＆シアン大型トイ・スコープ -->
-            <rect x="37" y="13" width="5" height="7" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
-            <rect x="58" y="13" width="5" height="7" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
-            <path d="M29 5 L72 6 L72 14 L29 15 Z" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.6" />
-            <rect x="33" y="7" width="34" height="2.5" rx="1.2" fill="#ffffff" opacity="0.75" />
-            <!-- ホワイトロングバレル -->
-            <rect x="78" y="24" width="29" height="7.5" rx="3" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
-            <!-- パープル光沢レシーバー -->
-            <rect x="22" y="18" width="60" height="19" rx="9" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.7" />
-            <rect x="28" y="21" width="46" height="3.2" rx="1.6" fill="#ffffff" opacity="0.6" />
-            <circle cx="29" cy="31" r="1.7" fill="#2c0b6e" />
-            <circle cx="73" cy="31" r="1.7" fill="#2c0b6e" />
-            <!-- 大型オレンジマズルブレーキ -->
-            <rect x="105" y="20.5" width="16" height="14.5" rx="4" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
-            <rect x="108" y="23" width="10" height="2.8" rx="1.4" fill="#ffffff" opacity="0.65" />
-          </symbol>
-
-          <!-- 4. TOY PISTOL (コーラルレッド×レモンイエロー×シアングリップ＋上部ミニカプセル) -->
-          <symbol id="toy-gun-pistol" viewBox="0 0 124 64">
-            <!-- シアン光沢グリップ -->
-            <path d="M36 33 L53 33 L46 56 C45 59,33 59,32 54 Z" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.7" />
-            <path d="M38 38 L42 38 L38 52 L35 52 Z" fill="#ffffff" opacity="0.5" />
-            <!-- トリガーガード -->
-            <path d="M51 35 L64 35 C65 43,59 45,50 44" fill="none" stroke="#f5a800" stroke-width="3.2" stroke-linecap="round" />
-            <!-- 上部ミニ球体ペイントカプセル -->
-            <circle cx="56" cy="11" r="8" fill="#00e5ff" />
-            <circle cx="56" cy="11" r="8" fill="url(#pg-glass)" stroke="#801329" stroke-width="1.5" />
-            <ellipse cx="53.5" cy="8" rx="3" ry="1.6" transform="rotate(-22 53.5 8)" fill="#ffffff" opacity="0.88" />
-            <!-- コーラルレッド丸みスライドボディ -->
-            <rect x="28" y="15" width="58" height="22" rx="10.5" fill="url(#pg-red)" stroke="#7a0c22" stroke-width="1.7" />
-            <!-- イエロートップリブ -->
-            <rect x="35" y="15" width="42" height="7.5" rx="3.75" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.4" />
-            <rect x="39" y="16.8" width="33" height="2.3" rx="1.15" fill="#ffffff" opacity="0.78" />
-            <rect x="34" y="25" width="43" height="3" rx="1.5" fill="#ffffff" opacity="0.48" />
-            <circle cx="36" cy="31" r="1.7" fill="#6e091d" />
-            <circle cx="76" cy="31" r="1.7" fill="#6e091d" />
-            <!-- オレンジ銃口ノズル -->
-            <rect x="84" y="18.5" width="14" height="15" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
-            <rect x="87" y="21" width="8" height="2.8" rx="1.4" fill="#ffffff" opacity="0.68" />
-          </symbol>
-
-          <!-- 5. SPLASH SHOTGUN (ビビッドオレンジ×シアンポンプ＋幅広ラッパ銃口) -->
-          <symbol id="toy-gun-shotgun" viewBox="0 0 124 64">
-            <path d="M5 24 C5 21,8 19,12 19 L27 21 L27 38 L11 41 C7 41,5 38,5 34 Z" fill="url(#pg-white)" stroke="#1d2c4a" stroke-width="1.6" />
-            <path d="M32 35 L43 35 L38 54 C37 57,30 57,29 53 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
-            <!-- 上部クリアタンク -->
-            <rect x="38" y="4" width="32" height="12" rx="6" fill="#2be0ff" />
-            <rect x="38" y="4" width="32" height="12" rx="6" fill="url(#pg-glass)" stroke="#1b4d78" stroke-width="1.5" />
-            <rect x="42" y="6" width="20" height="2.8" rx="1.4" fill="#ffffff" opacity="0.85" />
-            <!-- 下部シアンポンプ＆イエローグリップ -->
-            <rect x="54" y="34" width="38" height="11" rx="5.5" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.6" />
-            <rect x="64" y="35.5" width="18" height="8" rx="3" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.2" />
-            <!-- ホワイト太バレル -->
-            <rect x="80" y="20" width="22" height="13" rx="4" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
-            <!-- オレンジ光沢ショットガンボディ -->
-            <rect x="24" y="15" width="60" height="22" rx="10" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.7" />
-            <rect x="30" y="18" width="44" height="3.5" rx="1.75" fill="#ffffff" opacity="0.68" />
-            <!-- 幅広ラッパ銃口 -->
-            <path d="M100 18 L118 13 L118 39 L100 34 Z" fill="url(#pg-red)" stroke="#7a0c22" stroke-width="1.6" />
-            <rect x="103" y="19" width="11" height="3" rx="1.5" fill="#ffffff" opacity="0.65" />
-          </symbol>
-
-          <!-- 6. BUBBLE LAUNCHER (イエロー×パープル太胴バブル砲＋大型クリアドーム) -->
-          <symbol id="toy-gun-launcher" viewBox="0 0 124 64">
-            <path d="M26 36 L39 36 L34 56 C33 59,25 59,24 55 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
-            <path d="M64 36 L75 36 L79 53 C80 56,72 58,69 54 Z" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
-            <!-- 上部大型クリアバブルドーム -->
-            <circle cx="52" cy="14" r="12.5" fill="#ff7ae5" />
-            <circle cx="52" cy="14" r="12.5" fill="url(#pg-glass)" stroke="#4815a6" stroke-width="1.6" />
-            <ellipse cx="47" cy="9" rx="4.5" ry="2.2" transform="rotate(-24 47 9)" fill="#ffffff" opacity="0.88" />
-            <!-- イエロー太円筒ドラム -->
-            <rect x="16" y="15" width="74" height="26" rx="12" fill="url(#pg-yellow)" stroke="#7a4c00" stroke-width="1.7" />
-            <!-- パープルバンド -->
-            <rect x="26" y="14" width="14" height="28" rx="4" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
-            <rect x="68" y="14" width="13" height="28" rx="4" fill="url(#pg-purple)" stroke="#350e80" stroke-width="1.5" />
-            <rect x="42" y="19" width="24" height="3.8" rx="1.9" fill="#ffffff" opacity="0.72" />
-            <!-- ラッパ状オレンジ発射ノズル -->
-            <path d="M88 18 L116 10 L116 46 L88 38 Z" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.7" />
-            <rect x="112" y="9" width="7" height="38" rx="3.5" fill="url(#pg-white)" stroke="#243554" stroke-width="1.5" />
-          </symbol>
-
-          <!-- 7. DISC BLASTER (シアン×マゼンタ平型フリスビーシューター＋円盤マガジン) -->
-          <symbol id="toy-gun-disc" viewBox="0 0 124 64">
-            <path d="M28 34 L41 34 L36 55 C35 58,27 58,26 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
-            <!-- 上部クリア円盤ディスクマガジン -->
-            <rect x="34" y="6" width="38" height="12" rx="6" fill="#00f0ff" />
-            <rect x="34" y="6" width="38" height="12" rx="6" fill="url(#pg-glass)" stroke="#084f6e" stroke-width="1.5" />
-            <rect x="40" y="9" width="26" height="3" rx="1.5" fill="#ffffff" opacity="0.85" />
-            <!-- シアン流線ボディ -->
-            <rect x="18" y="17" width="76" height="20" rx="10" fill="url(#pg-cyan)" stroke="#084f6e" stroke-width="1.7" />
-            <!-- マゼンタサイドフィン -->
-            <rect x="26" y="22" width="60" height="9" rx="4.5" fill="url(#pg-pink)" stroke="#7a0c42" stroke-width="1.4" />
-            <rect x="30" y="24" width="46" height="2.6" rx="1.3" fill="#ffffff" opacity="0.72" />
-            <!-- オレンジスリット銃口＋飛び出す円盤 -->
-            <rect x="92" y="19" width="16" height="16" rx="4.5" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.6" />
-            <rect x="106" y="24.5" width="14" height="5" rx="2.5" fill="#72e8b7" stroke="#1b5436" stroke-width="1.3" />
-          </symbol>
-
-          <!-- 8. PAINT WAVE (ピンク×ミント3連ワイド水鉄砲＋ツインペイントタンク) -->
-          <symbol id="toy-gun-wave" viewBox="0 0 124 64">
-            <path d="M26 35 L38 35 L33 55 C32 58,25 58,24 54 Z" fill="url(#pg-dark)" stroke="#182236" stroke-width="1.5" />
-            <!-- ツインクリアタンク -->
-            <rect x="34" y="4" width="34" height="11" rx="5.5" fill="#72e8b7" />
-            <rect x="34" y="4" width="34" height="11" rx="5.5" fill="url(#pg-glass)" stroke="#076e49" stroke-width="1.5" />
-            <rect x="39" y="6.5" width="22" height="2.5" rx="1.25" fill="#ffffff" opacity="0.82" />
-            <!-- ピンク本体 -->
-            <rect x="18" y="16" width="58" height="22" rx="10.5" fill="url(#pg-pink)" stroke="#7a0c42" stroke-width="1.7" />
-            <rect x="25" y="19" width="42" height="3.2" rx="1.6" fill="#ffffff" opacity="0.65" />
-            <!-- ミント3連マニホールド -->
-            <rect x="70" y="12" width="24" height="30" rx="8" fill="url(#pg-mint)" stroke="#076e49" stroke-width="1.6" />
-            <rect x="74" y="16" width="14" height="3" rx="1.5" fill="#ffffff" opacity="0.7" />
-            <!-- 3連オレンジノズル -->
-            <rect x="93" y="13" width="18" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
-            <rect x="93" y="23.5" width="22" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
-            <rect x="93" y="34" width="18" height="7" rx="3" fill="url(#pg-orange)" stroke="#7c2800" stroke-width="1.4" />
-          </symbol>
-        </defs>
-      </svg>
-
+    <!-- 右下：リアル光沢カラフルプラスチック・3連トイガンラック（選んだ3本を表示） -->
+    <div id="hud-bottom-right" data-weapon-id="ar">
       <!-- 現在装備中のカラフル光沢プラスチック・トイガンカプセル -->
       <div id="weapon-info-card" class="weapon-info-top">
         <div class="weapon-preview-window" aria-hidden="true">
@@ -455,12 +400,12 @@
         <span id="weapon-bounce-badge" class="bounce-badge">MAX 3 BOUNCE</span>
       </div>
 
-      <!-- 8連（4×2）ブリスターパック・カラフルプラスチック武器スロット -->
+      <!-- 3連ブリスターパック・カラフルプラスチック武器スロット -->
       <div class="weapon-slots" id="weapon-slots">
-        <div class="w-slot active" data-slot="0">
+        <div class="w-slot active" data-slot="0" data-weapon-id="ar">
           <div class="w-slot-top">
             <kbd data-bind-label="weapon1">1</kbd>
-            <span class="w-bounces" title="Max 3 Bounces"><i></i><i></i><i></i></span>
+            <span class="w-bounces"><i></i><i></i><i></i></span>
           </div>
           <div class="w-blister">
             <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
@@ -470,49 +415,10 @@
           <span class="w-label">AR</span>
         </div>
 
-        <div class="w-slot" data-slot="1">
+        <div class="w-slot" data-slot="1" data-weapon-id="shotgun">
           <div class="w-slot-top">
             <kbd data-bind-label="weapon2">2</kbd>
-            <span class="w-bounces" title="Max 2 Bounces"><i></i><i></i></span>
-          </div>
-          <div class="w-blister">
-            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
-              <use href="#toy-gun-smg" />
-            </svg>
-          </div>
-          <span class="w-label">SMG</span>
-        </div>
-
-        <div class="w-slot" data-slot="2">
-          <div class="w-slot-top">
-            <kbd data-bind-label="weapon3">3</kbd>
-            <span class="w-bounces" title="Max 5 Bounces"><i></i><i></i><i></i><i></i><i></i></span>
-          </div>
-          <div class="w-blister">
-            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
-              <use href="#toy-gun-sr" />
-            </svg>
-          </div>
-          <span class="w-label">SR</span>
-        </div>
-
-        <div class="w-slot" data-slot="3">
-          <div class="w-slot-top">
-            <kbd data-bind-label="weapon4">4</kbd>
-            <span class="w-bounces" title="Max 4 Bounces"><i></i><i></i><i></i><i></i></span>
-          </div>
-          <div class="w-blister">
-            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
-              <use href="#toy-gun-pistol" />
-            </svg>
-          </div>
-          <span class="w-label">PISTOL</span>
-        </div>
-
-        <div class="w-slot" data-slot="4">
-          <div class="w-slot-top">
-            <kbd data-bind-label="weapon5">5</kbd>
-            <span class="w-bounces" title="Max 2 Bounces"><i></i><i></i></span>
+            <span class="w-bounces"><i></i><i></i></span>
           </div>
           <div class="w-blister">
             <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
@@ -522,23 +428,10 @@
           <span class="w-label">SHOTGUN</span>
         </div>
 
-        <div class="w-slot" data-slot="5">
+        <div class="w-slot" data-slot="2" data-weapon-id="disc">
           <div class="w-slot-top">
-            <kbd data-bind-label="weapon6">6</kbd>
-            <span class="w-bounces" title="Max 4 Bounces"><i></i><i></i><i></i><i></i></span>
-          </div>
-          <div class="w-blister">
-            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
-              <use href="#toy-gun-launcher" />
-            </svg>
-          </div>
-          <span class="w-label">BUBBLE</span>
-        </div>
-
-        <div class="w-slot" data-slot="6">
-          <div class="w-slot-top">
-            <kbd data-bind-label="weapon7">7</kbd>
-            <span class="w-bounces" title="Max 6 Bounces"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+            <kbd data-bind-label="weapon3">3</kbd>
+            <span class="w-bounces"><i></i><i></i><i></i><i></i><i></i><i></i></span>
           </div>
           <div class="w-blister">
             <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
@@ -546,19 +439,6 @@
             </svg>
           </div>
           <span class="w-label">DISC</span>
-        </div>
-
-        <div class="w-slot" data-slot="7">
-          <div class="w-slot-top">
-            <kbd data-bind-label="weapon8">8</kbd>
-            <span class="w-bounces" title="Max 3 Bounces"><i></i><i></i><i></i></span>
-          </div>
-          <div class="w-blister">
-            <svg class="w-icon" viewBox="0 0 124 64" aria-hidden="true">
-              <use href="#toy-gun-wave" />
-            </svg>
-          </div>
-          <span class="w-label">WAVE</span>
         </div>
       </div>
     </div>
@@ -741,7 +621,7 @@
             <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="gravity">Q</kbd></span><span>重力反転</span></div>
             <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="dodge">E</kbd></span><span>弾よけ</span></div>
             <div class="ctrl-item"><span class="ctrl-keys"><kbd>左クリック</kbd></span><span>射撃</span></div>
-            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="weapon1">1</kbd>〜<kbd data-bind-label="weapon8">8</kbd></span><span>8種武器</span></div>
+            <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="weapon1">1</kbd>〜<kbd data-bind-label="weapon3">3</kbd></span><span>3武器切替</span></div>
           </div>
           <button id="btn-open-settings" type="button" class="btn btn-ghost btn-keybind-trigger">⚙ キー・感度設定</button>
         </div>
@@ -782,6 +662,38 @@
 
         <div class="menu-footer-row">
           <button id="btn-online-back" class="btn btn-ghost">← モード選択へ戻る</button>
+        </div>
+      </div>
+
+      <!-- 試合前 3武器ロードアウト選択画面（マッチング後・開始前に8種から3本セレクト） -->
+      <div id="menu-loadout" class="menu-section hidden">
+        <div class="section-head">
+          <span class="section-label">WEAPON LOADOUT // 3本セレクト</span>
+          <div class="loadout-head-badges">
+            <span id="loadout-mode-pill" class="section-pill">VS NPC // NORMAL</span>
+            <span id="loadout-opp-status" class="opp-ready-pill hidden">相手：選択中…</span>
+          </div>
+        </div>
+
+        <!-- 選択中3スロットトレイ -->
+        <div class="loadout-tray-wrap">
+          <div id="loadout-tray" class="loadout-tray"></div>
+          <div class="loadout-tray-side">
+            <span id="loadout-count-badge" class="loadout-count-badge">3 / 3 選択済み</span>
+            <button id="btn-loadout-random" type="button" class="btn btn-ghost btn-mini-toy">🎲 ランダム3本</button>
+          </div>
+        </div>
+
+        <!-- 全8種トイガン選択グリッド -->
+        <div id="loadout-grid" class="loadout-grid"></div>
+
+        <div id="loadout-status-note" class="loadout-status-note">
+          8種類のトイガンから試合に持ち込む<strong>3本</strong>を選んでください。
+        </div>
+
+        <div class="loadout-footer-row">
+          <button id="btn-loadout-back" type="button" class="btn btn-ghost">← 戻る</button>
+          <button id="btn-loadout-start" type="button" class="btn primary btn-loadout-go">バトル開始！</button>
         </div>
       </div>
 

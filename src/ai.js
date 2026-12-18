@@ -57,6 +57,7 @@ export class NpcFighter {
     this.alive = true;
 
     this.weaponIndex = 0;
+    this.loadoutIndices = [0, 4, 6]; // NPCも試合ごとに3本ロードアウトを編成
     this.fireCooldown = 0.6;
     this.gravityCooldown = 0;
     this.thinkTimer = 0.2;
@@ -114,11 +115,29 @@ export class NpcFighter {
     this.dodgeDirX = 0;
     this.dodgeDirZ = 0;
     this.cachedShotDir = null;
-    this.weaponIndex = 0;
+    this.rollLoadout();
+    this.weaponIndex = this.loadoutIndices[0] ?? 0;
     this.figure.clearPaint();
-    this.figure.setWeapon(WEAPONS[0].id);
+    this.figure.setWeapon(WEAPONS[this.weaponIndex].id);
     this.figure.setVisible(true);
     this._syncFigureTransform();
+  }
+
+  /**
+   * NPCもプレイヤーと同じく全8種から試合用の3本ロードアウトを編成
+   */
+  rollLoadout() {
+    const pool = this.gameRule === 'turf'
+      ? [7, 5, 4, 1, 0, 6, 3, 2]
+      : [0, 4, 6, 2, 1, 5, 3, 7];
+    // 上位候補から重み付きで重複なし3本を抽選
+    const picked = [];
+    const avail = [...pool];
+    while (picked.length < 3 && avail.length > 0) {
+      const bias = Math.floor(Math.pow(Math.random(), 1.35) * avail.length);
+      picked.push(avail.splice(bias, 1)[0]);
+    }
+    this.loadoutIndices = picked;
   }
 
   notifyDamaged() {
@@ -161,30 +180,25 @@ export class NpcFighter {
   }
 
   _selectWeaponForRange(dist) {
-    let idx = 0; // AR
-    const r = Math.random();
+    const bag = this.loadoutIndices && this.loadoutIndices.length > 0 ? this.loadoutIndices : [0, 4, 6];
+    let idx = bag[0];
     if (this.gameRule === 'turf') {
-      // ナワバリバトルは塗り性能の高い WAVE(7) / LAUNCHER(5) / SHOTGUN(4) / SMG(1) / AR(0) を積極活用
-      if (r < 0.28) idx = 7;
-      else if (r < 0.50) idx = 5;
-      else if (r < 0.68) idx = 4;
-      else if (r < 0.85) idx = 1;
-      else idx = 0;
+      // ナワバリでは手持ち3本の中から塗り力の高い武器を優先しつつ切替
+      const turfRank = [7, 5, 4, 1, 0, 6, 3, 2];
+      const sorted = [...bag].sort((a, b) => turfRank.indexOf(a) - turfRank.indexOf(b));
+      idx = Math.random() < 0.68 ? sorted[0] : sorted[Math.floor(Math.random() * sorted.length)];
     } else if (dist > 22 && this.diffKey !== 'easy') {
-      // 遠距離：SR(2) / DISC(6) / PISTOL(3)
-      idx = r < 0.42 ? 2 : r < 0.78 ? 6 : 3;
+      const farRank = [2, 6, 3, 0, 5, 7, 1, 4];
+      const sorted = [...bag].sort((a, b) => farRank.indexOf(a) - farRank.indexOf(b));
+      idx = sorted[0];
     } else if (dist < 12) {
-      // 近距離：SHOTGUN(4) / SMG(1) / WAVE(7) / LAUNCHER(5)
-      if (r < 0.36) idx = 4;
-      else if (r < 0.66) idx = 1;
-      else if (r < 0.84) idx = 7;
-      else idx = 5;
+      const nearRank = [4, 1, 7, 5, 0, 6, 3, 2];
+      const sorted = [...bag].sort((a, b) => nearRank.indexOf(a) - nearRank.indexOf(b));
+      idx = sorted[0];
     } else {
-      // 中距離：DISC(6) / AR(0) / LAUNCHER(5) / PISTOL(3)
-      if (r < 0.32) idx = 6;
-      else if (r < 0.64) idx = 0;
-      else if (r < 0.82) idx = 5;
-      else idx = 3;
+      const midRank = [6, 0, 5, 3, 7, 4, 1, 2];
+      const sorted = [...bag].sort((a, b) => midRank.indexOf(a) - midRank.indexOf(b));
+      idx = Math.random() < 0.72 ? sorted[0] : sorted[1] ?? sorted[0];
     }
     if (idx !== this.weaponIndex) {
       this.weaponIndex = idx;

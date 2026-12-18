@@ -1,4 +1,4 @@
-import { WEAPONS, PLAYER_CFG } from './constants.js';
+import { WEAPONS, PLAYER_CFG, DEFAULT_LOADOUT, WEAPON_ICON_MAP, getWeaponById } from './constants.js';
 import { getGravityLabel } from './physics.js';
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 19;
@@ -9,6 +9,7 @@ export class HudManager {
     this.menuOverlay = document.getElementById('menu-overlay');
     this.menuHome = document.getElementById('menu-home');
     this.menuOnline = document.getElementById('menu-online');
+    this.menuLoadout = document.getElementById('menu-loadout');
     this.menuPause = document.getElementById('menu-pause');
     this.menuSettings = document.getElementById('menu-settings');
     this.menuResult = document.getElementById('menu-result');
@@ -50,6 +51,7 @@ export class HudManager {
     this.weaponAbilityDesc = document.getElementById('weapon-ability-desc');
     this.weaponBounceBadge = document.getElementById('weapon-bounce-badge');
     this.weaponSlots = Array.from(document.querySelectorAll('.w-slot'));
+    this.loadoutIds = [...DEFAULT_LOADOUT];
 
     this.hitMarker = document.getElementById('hit-marker');
     this.feedbackBanner = document.getElementById('feedback-banner');
@@ -96,6 +98,7 @@ export class HudManager {
   showScreen(name) {
     this.menuHome.classList.add('hidden');
     this.menuOnline.classList.add('hidden');
+    if (this.menuLoadout) this.menuLoadout.classList.add('hidden');
     this.menuPause.classList.add('hidden');
     if (this.menuSettings) this.menuSettings.classList.add('hidden');
     this.menuResult.classList.add('hidden');
@@ -113,6 +116,9 @@ export class HudManager {
     } else if (name === 'online') {
       this.hud.classList.add('hidden');
       this.menuOnline.classList.remove('hidden');
+    } else if (name === 'loadout') {
+      this.hud.classList.add('hidden');
+      if (this.menuLoadout) this.menuLoadout.classList.remove('hidden');
     } else if (name === 'pause') {
       this.hud.classList.remove('hidden');
       this.menuPause.classList.remove('hidden');
@@ -258,27 +264,42 @@ export class HudManager {
     this.dodgeCdText.classList.toggle('cooling', cooling);
   }
 
+  /**
+   * 試合に持ち込む3本ロードアウトを右下3連HUDへ反映
+   */
+  setLoadout(weaponIds) {
+    this.loadoutIds = Array.isArray(weaponIds) && weaponIds.length > 0
+      ? weaponIds.slice(0, 3)
+      : [...DEFAULT_LOADOUT];
+
+    this.weaponSlots.forEach((slotEl, idx) => {
+      const wId = this.loadoutIds[idx] || DEFAULT_LOADOUT[idx];
+      const w = getWeaponById(wId);
+      slotEl.setAttribute('data-weapon-id', w.id);
+      const useEl = slotEl.querySelector('.w-icon use');
+      if (useEl) useEl.setAttribute('href', WEAPON_ICON_MAP[w.id] || '#toy-gun-ar');
+      const labelEl = slotEl.querySelector('.w-label');
+      if (labelEl) labelEl.textContent = w.shortName;
+      const bounceWrap = slotEl.querySelector('.w-bounces');
+      if (bounceWrap) {
+        bounceWrap.setAttribute('title', `Max ${w.maxBounces} Bounces`);
+        bounceWrap.innerHTML = '<i></i>'.repeat(w.maxBounces);
+      }
+    });
+  }
+
   setWeapon(slotIndex) {
-    const w = WEAPONS[slotIndex] || WEAPONS[0];
-    const iconIds = [
-      '#toy-gun-ar',
-      '#toy-gun-smg',
-      '#toy-gun-sr',
-      '#toy-gun-pistol',
-      '#toy-gun-shotgun',
-      '#toy-gun-launcher',
-      '#toy-gun-disc',
-      '#toy-gun-wave',
-    ];
+    const wId = this.loadoutIds[slotIndex] || this.loadoutIds[0] || DEFAULT_LOADOUT[0];
+    const w = getWeaponById(wId);
     this.weaponName.textContent = w.name;
     if (this.weaponAbilityName) this.weaponAbilityName.textContent = w.abilityName || '';
     if (this.weaponAbilityDesc) this.weaponAbilityDesc.textContent = w.abilityDesc || '';
     this.weaponBounceBadge.textContent = `MAX ${w.maxBounces} BOUNCE`;
     if (this.activeWeaponUse) {
-      this.activeWeaponUse.setAttribute('href', iconIds[slotIndex] || '#toy-gun-ar');
+      this.activeWeaponUse.setAttribute('href', WEAPON_ICON_MAP[w.id] || '#toy-gun-ar');
     }
     if (this.hudBottomRight) {
-      this.hudBottomRight.setAttribute('data-active-weapon', String(slotIndex));
+      this.hudBottomRight.setAttribute('data-weapon-id', w.id);
     }
     this._triggerClassOnce(this.weaponInfoCard, 'pop', 180);
     this.weaponSlots.forEach((el, idx) => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PLAYER_CFG, WEAPONS } from './constants.js';
+import { PLAYER_CFG, WEAPONS, DEFAULT_LOADOUT, LOADOUT_SIZE, getWeaponById } from './constants.js';
 import {
   moveWithCollisions,
   canStandUp,
@@ -59,6 +59,7 @@ export class PlayerController {
     this._dodgeSideToggle = 1;
     this._camRoll = 0;
     this.weaponIndex = 0;
+    this.loadoutIds = [...DEFAULT_LOADOUT];
     this.fireCooldown = 0;
     this.isScoping = false;
     this.mouseDown = false;
@@ -72,9 +73,10 @@ export class PlayerController {
     this.isLocked = false;
     this.enabled = false;
 
-    // 一人称ビューモデル
+    // 一人称ビューモデル（全8種をIDマップで保持し、選んだ3本をスロット切替で表示）
     this.vmRoot = new THREE.Group();
     this.camera.add(this.vmRoot);
+    this.vmById = new Map();
     this.vmMeshes = WEAPONS.map((w) => {
       const m = buildToyGunMesh(w.id);
       // 武器形状ごとに画面を塞がない自然な構え位置を設定
@@ -93,9 +95,10 @@ export class PlayerController {
       }
       m.visible = false;
       this.vmRoot.add(m);
+      this.vmById.set(w.id, m);
       return m;
     });
-    this.vmMeshes[0].visible = true;
+    this._syncVisibleViewModel();
     this._vmRecoil = 0;
     this._vmBobPhase = 0;
     this._vmSwitchAnim = 0;
@@ -187,11 +190,6 @@ export class PlayerController {
     if (code === keybinds.get('weapon1')) { this.selectWeapon(0); return true; }
     if (code === keybinds.get('weapon2')) { this.selectWeapon(1); return true; }
     if (code === keybinds.get('weapon3')) { this.selectWeapon(2); return true; }
-    if (code === keybinds.get('weapon4')) { this.selectWeapon(3); return true; }
-    if (code === keybinds.get('weapon5')) { this.selectWeapon(4); return true; }
-    if (code === keybinds.get('weapon6')) { this.selectWeapon(5); return true; }
-    if (code === keybinds.get('weapon7')) { this.selectWeapon(6); return true; }
-    if (code === keybinds.get('weapon8')) { this.selectWeapon(7); return true; }
     if (code === keybinds.get('gravity')) {
       if (this.isLocked && event) event.preventDefault();
       this._pendingGravityTrigger = true;
@@ -281,25 +279,43 @@ export class PlayerController {
     window.addEventListener('wheel', (e) => {
       if (!this.enabled || !this.isLocked || !this.alive) return;
       const dir = Math.sign(e.deltaY);
-      if (dir !== 0) {
-        const next = (this.weaponIndex + dir + WEAPONS.length) % WEAPONS.length;
+      if (dir !== 0 && this.loadoutIds.length > 0) {
+        const next = (this.weaponIndex + dir + this.loadoutIds.length) % this.loadoutIds.length;
         this.selectWeapon(next);
       }
     }, { passive: true });
   }
 
-  getWeapon() {
-    return WEAPONS[this.weaponIndex] || WEAPONS[0];
+  setLoadout(weaponIds) {
+    const valid = Array.isArray(weaponIds)
+      ? weaponIds.filter((id) => WEAPONS.some((w) => w.id === id)).slice(0, LOADOUT_SIZE)
+      : [];
+    this.loadoutIds = valid.length === LOADOUT_SIZE ? valid : [...DEFAULT_LOADOUT];
+    this.weaponIndex = 0;
+    this.setScoping(false);
+    this._syncVisibleViewModel();
   }
 
-  selectWeapon(idx) {
-    if (idx < 0 || idx >= WEAPONS.length) return;
-    if (this.weaponIndex === idx) return;
-    this.weaponIndex = idx;
+  _syncVisibleViewModel() {
+    const activeId = this.getWeapon().id;
+    this.vmById.forEach((mesh, id) => {
+      mesh.visible = id === activeId;
+    });
+  }
+
+  getWeapon() {
+    const id = this.loadoutIds[this.weaponIndex] || this.loadoutIds[0] || DEFAULT_LOADOUT[0];
+    return getWeaponById(id);
+  }
+
+  selectWeapon(slotIdx) {
+    if (slotIdx < 0 || slotIdx >= this.loadoutIds.length) return;
+    if (this.weaponIndex === slotIdx) return;
+    this.weaponIndex = slotIdx;
     this.setScoping(false);
-    this.vmMeshes.forEach((m, i) => { m.visible = i === idx; });
+    this._syncVisibleViewModel();
     this._vmSwitchAnim = 1.0;
-    if (this._onWeaponChangeCallback) this._onWeaponChangeCallback(idx);
+    if (this._onWeaponChangeCallback) this._onWeaponChangeCallback(slotIdx);
   }
 
   /**

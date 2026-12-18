@@ -791,14 +791,14 @@ kbd {
   gap: 13px;
 }
 
-#hud-bottom-right[data-active-weapon="0"] { --wc: var(--blue);   --wchi: #75b4ff; --wcd: var(--blue-dark);   --wtrim: #ffd438; }
-#hud-bottom-right[data-active-weapon="1"] { --wc: var(--green);  --wchi: #72f5a8; --wcd: var(--green-dark);  --wtrim: #ffd438; }
-#hud-bottom-right[data-active-weapon="2"] { --wc: var(--purple); --wchi: #b48aff; --wcd: var(--purple-dark); --wtrim: #2be0ff; }
-#hud-bottom-right[data-active-weapon="3"] { --wc: var(--red);    --wchi: #ff8599; --wcd: var(--red-dark);    --wtrim: #ffd438; }
-#hud-bottom-right[data-active-weapon="4"] { --wc: #ff7a18;       --wchi: #ffb56b; --wcd: #b84200;            --wtrim: #2be0ff; }
-#hud-bottom-right[data-active-weapon="5"] { --wc: #eab308;       --wchi: #fff08a; --wcd: #a16207;            --wtrim: #c084fc; }
-#hud-bottom-right[data-active-weapon="6"] { --wc: #06b6d4;       --wchi: #74f0ff; --wcd: #0e7490;            --wtrim: #ff4fa3; }
-#hud-bottom-right[data-active-weapon="7"] { --wc: #ec4899;       --wchi: #ff99cc; --wcd: #9d174d;            --wtrim: #5eead4; }
+#hud-bottom-right[data-weapon-id="ar"]       { --wc: var(--blue);   --wchi: #75b4ff; --wcd: var(--blue-dark);   --wtrim: #ffd438; }
+#hud-bottom-right[data-weapon-id="smg"]      { --wc: var(--green);  --wchi: #72f5a8; --wcd: var(--green-dark);  --wtrim: #ffd438; }
+#hud-bottom-right[data-weapon-id="sniper"]   { --wc: var(--purple); --wchi: #b48aff; --wcd: var(--purple-dark); --wtrim: #2be0ff; }
+#hud-bottom-right[data-weapon-id="pistol"]   { --wc: var(--red);    --wchi: #ff8599; --wcd: var(--red-dark);    --wtrim: #ffd438; }
+#hud-bottom-right[data-weapon-id="shotgun"]  { --wc: #ff7a18;       --wchi: #ffb56b; --wcd: #b84200;            --wtrim: #2be0ff; }
+#hud-bottom-right[data-weapon-id="launcher"] { --wc: #eab308;       --wchi: #fff08a; --wcd: #a16207;            --wtrim: #c084fc; }
+#hud-bottom-right[data-weapon-id="disc"]     { --wc: #06b6d4;       --wchi: #74f0ff; --wcd: #0e7490;            --wtrim: #ff4fa3; }
+#hud-bottom-right[data-weapon-id="wave"]     { --wc: #ec4899;       --wchi: #ff99cc; --wcd: #9d174d;            --wtrim: #5eead4; }
 
 /* メイン装備ウェポン：ぷっくり光沢ABSプラスチック筐体＋クリアブリスター小窓 */
 .weapon-info-top {
@@ -935,11 +935,10 @@ kbd {
   text-shadow: 0 1px 1px rgba(110, 30, 0, 0.55);
 }
 
-/* 8連（4×2）カラフルプラスチック・ブリスタースロット */
+/* 3連カラフルプラスチック・ブリスタースロット（選んだ3本を表示） */
 .weapon-slots {
-  display: grid;
-  grid-template-columns: repeat(4, 78px);
-  gap: 12px 8px;
+  display: flex;
+  gap: 10px;
   padding-top: 7px;
 }
 
@@ -953,10 +952,10 @@ kbd {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  width: 78px;
-  height: 76px;
-  padding: 5px 5px 6px;
-  border-radius: 15px;
+  width: 92px;
+  height: 92px;
+  padding: 6px 6px 7px;
+  border-radius: 16px;
   /* 非選択時もカラフルなプラスチック成形色（少し落ち着いた彩度の玩具トレイ） */
   background: linear-gradient(
     180deg,
@@ -978,26 +977,26 @@ kbd {
 .w-slot::after {
   content: '';
   position: absolute;
-  top: -6px;
-  width: 14px;
-  height: 5px;
+  top: -7px;
+  width: 16px;
+  height: 6px;
   border-radius: 5px 5px 0 0;
   background: linear-gradient(90deg, var(--chi), var(--c) 70%, var(--cd));
   border: 1.5px solid color-mix(in srgb, var(--cd) 75%, #1e2436);
   border-bottom: none;
   box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
 }
-.w-slot::before { left: 14px; }
-.w-slot::after  { right: 14px; }
+.w-slot::before { left: 16px; }
+.w-slot::after  { right: 16px; }
 
-.w-slot[data-slot="0"] { --c: var(--blue);   --chi: #75b4ff; --cd: var(--blue-dark);   --trim: #ffd438; }
-.w-slot[data-slot="1"] { --c: var(--green);  --chi: #72f5a8; --cd: var(--green-dark);  --trim: #ffd438; }
-.w-slot[data-slot="2"] { --c: var(--purple); --chi: #b48aff; --cd: var(--purple-dark); --trim: #2be0ff; }
-.w-slot[data-slot="3"] { --c: var(--red);    --chi: #ff8599; --cd: var(--red-dark);    --trim: #ffd438; }
-.w-slot[data-slot="4"] { --c: #ff7a18;       --chi: #ffb56b; --cd: #b84200;            --trim: #2be0ff; }
-.w-slot[data-slot="5"] { --c: #eab308;       --chi: #fff08a; --cd: #a16207;            --trim: #c084fc; }
-.w-slot[data-slot="6"] { --c: #06b6d4;       --chi: #74f0ff; --cd: #0e7490;            --trim: #ff4fa3; }
-.w-slot[data-slot="7"] { --c: #ec4899;       --chi: #ff99cc; --cd: #9d174d;            --trim: #5eead4; }
+.w-slot[data-weapon-id="ar"],       .lo-card[data-weapon-id="ar"]       { --c: var(--blue);   --chi: #75b4ff; --cd: var(--blue-dark);   --trim: #ffd438; }
+.w-slot[data-weapon-id="smg"],      .lo-card[data-weapon-id="smg"]      { --c: var(--green);  --chi: #72f5a8; --cd: var(--green-dark);  --trim: #ffd438; }
+.w-slot[data-weapon-id="sniper"],   .lo-card[data-weapon-id="sniper"]   { --c: var(--purple); --chi: #b48aff; --cd: var(--purple-dark); --trim: #2be0ff; }
+.w-slot[data-weapon-id="pistol"],   .lo-card[data-weapon-id="pistol"]   { --c: var(--red);    --chi: #ff8599; --cd: var(--red-dark);    --trim: #ffd438; }
+.w-slot[data-weapon-id="shotgun"],  .lo-card[data-weapon-id="shotgun"]  { --c: #ff7a18;       --chi: #ffb56b; --cd: #b84200;            --trim: #2be0ff; }
+.w-slot[data-weapon-id="launcher"], .lo-card[data-weapon-id="launcher"] { --c: #eab308;       --chi: #fff08a; --cd: #a16207;            --trim: #c084fc; }
+.w-slot[data-weapon-id="disc"],     .lo-card[data-weapon-id="disc"]     { --c: #06b6d4;       --chi: #74f0ff; --cd: #0e7490;            --trim: #ff4fa3; }
+.w-slot[data-weapon-id="wave"],     .lo-card[data-weapon-id="wave"]     { --c: #ec4899;       --chi: #ff99cc; --cd: #9d174d;            --trim: #5eead4; }
 
 .w-slot-top {
   width: 100%;
@@ -1037,8 +1036,8 @@ kbd {
 .w-blister {
   position: relative;
   width: 100%;
-  height: 33px;
-  border-radius: 9px;
+  height: 44px;
+  border-radius: 11px;
   background: radial-gradient(circle at 50% 35%, #ffffff 0%, #e9f5ff 75%, #cde4f7 100%);
   border: 1.5px solid rgba(255, 255, 255, 0.92);
   box-shadow:
@@ -1063,16 +1062,16 @@ kbd {
 }
 
 .w-icon {
-  width: 60px;
-  height: 30px;
+  width: 70px;
+  height: 36px;
   filter: drop-shadow(0 2px 2px rgba(15, 25, 45, 0.25));
   transition: transform 0.16s cubic-bezier(0.3, 1.75, 0.5, 1);
 }
 
 .w-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   line-height: 1;
   color: #222a40;
 }
@@ -1085,8 +1084,8 @@ kbd {
   box-shadow:
     inset 0 3px 1px rgba(255, 255, 255, 0.72),
     inset 0 -4px 0 rgba(0, 0, 0, 0.28),
-    0 12px 22px rgba(14, 22, 42, 0.36);
-  transform: translateY(-5px) scale(1.05);
+    0 14px 26px rgba(14, 22, 42, 0.36);
+  transform: translateY(-9px) scale(1.05);
   z-index: 2;
 }
 
@@ -2180,6 +2179,291 @@ kbd {
   opacity: 0.85;
 }
 
+/* ==================== 試合前 3武器ロードアウト選択画面 ==================== */
+.loadout-head-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.opp-ready-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 800;
+  color: #7c3aed;
+  background: #f3e8ff;
+  border: 1.5px solid #c4b5fd;
+}
+
+.opp-ready-pill.is-ready {
+  color: #ffffff;
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  border-color: #bbf7d0;
+  box-shadow: 0 2px 0 #15803d;
+}
+
+.loadout-tray-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 16px;
+  background: rgba(30, 36, 54, 0.06);
+  border: 1.5px solid rgba(30, 36, 54, 0.12);
+  margin-bottom: 10px;
+}
+
+.loadout-tray {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1;
+}
+
+.lo-slot-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 2px solid rgba(30, 36, 54, 0.14);
+  box-shadow: 0 3px 0 rgba(30, 36, 54, 0.1);
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s;
+  min-height: 44px;
+}
+
+.lo-slot-pill:hover {
+  transform: translateY(-1px);
+  border-color: var(--orange);
+}
+
+.lo-slot-pill.empty {
+  border-style: dashed;
+  background: rgba(255, 255, 255, 0.45);
+  justify-content: center;
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: default;
+  box-shadow: none;
+}
+
+.lo-slot-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fff7c2, #ffd438);
+  border: 1px solid rgba(110, 68, 0, 0.4);
+  box-shadow: 0 1.5px 0 #b87400;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #4a2e00;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lo-slot-svg {
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 25, 45, 0.25));
+}
+
+.lo-slot-name {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.loadout-tray-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.loadout-count-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: #16a34a;
+}
+
+.loadout-count-badge.incomplete {
+  color: #ea580c;
+}
+
+.btn-mini-toy {
+  padding: 5px 10px 7px !important;
+  font-size: 11px !important;
+  border-radius: 10px !important;
+}
+
+.loadout-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.lo-card {
+  --c: var(--blue);
+  --chi: #75b4ff;
+  --cd: var(--blue-dark);
+  --trim: #ffd438;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 6px 6px 7px;
+  border-radius: 14px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--chi) 28%, #ffffff) 0%,
+    color-mix(in srgb, var(--c) 18%, #f8f5ee) 100%
+  );
+  border: 2px solid color-mix(in srgb, var(--c) 40%, rgba(30, 36, 54, 0.2));
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--cd) 32%, rgba(30, 36, 54, 0.16));
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.13s cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 0.13s, background 0.13s;
+}
+
+.lo-card:hover {
+  transform: translateY(-2px);
+}
+
+.lo-card.selected {
+  background: linear-gradient(180deg, var(--chi) 0%, var(--c) 58%, var(--cd) 100%);
+  border: 2.5px solid var(--trim);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.65),
+    0 5px 0 color-mix(in srgb, var(--cd) 90%, #000000);
+  transform: translateY(-2px);
+}
+
+.lo-card.is-full:not(.selected) {
+  opacity: 0.68;
+}
+
+.lo-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.lo-bounce-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(180deg, #ff9d42, #e65500);
+  padding: 1.5px 6px;
+  border-radius: 999px;
+}
+
+.lo-slot-badge {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #4a2e00;
+  background: linear-gradient(180deg, #fff7c2, #ffd438);
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  box-shadow: 0 1.5px 0 #b87400;
+}
+
+.lo-blister {
+  position: relative;
+  height: 38px;
+  border-radius: 9px;
+  background: radial-gradient(circle at 50% 35%, #ffffff 0%, #e9f5ff 75%, #cde4f7 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.lo-gun-svg {
+  width: 76px;
+  height: 35px;
+  filter: drop-shadow(0 2px 2px rgba(15, 25, 45, 0.25));
+}
+
+.lo-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.lo-ability {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  color: var(--cd);
+  line-height: 1.1;
+}
+
+.lo-desc {
+  font-family: var(--font-body);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  line-height: 1.25;
+}
+
+.lo-card.selected .lo-name,
+.lo-card.selected .lo-desc {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.lo-card.selected .lo-ability {
+  color: #fff6b3;
+}
+
+.loadout-status-note {
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+.loadout-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.btn-loadout-go {
+  min-width: 220px;
+}
+
+.btn-loadout-go:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+}
+
 /* 狭い画面向けのレスポンシブ調整 */
 @media (max-width: 660px) {
   .menu-panel {
@@ -2196,7 +2480,12 @@ kbd {
   .difficulty-row,
   .online-row,
   .online-cards,
-  .rule-switch-row {
-    grid-template-columns: 1fr;
+  .rule-switch-row,
+  .loadout-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .loadout-tray-wrap {
+    flex-direction: column;
+    align-items: stretch;
   }
 }

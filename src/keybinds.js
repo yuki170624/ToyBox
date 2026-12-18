@@ -19,11 +19,6 @@ export const DEFAULT_KEYBINDS = {
   weapon1: 'Digit1',
   weapon2: 'Digit2',
   weapon3: 'Digit3',
-  weapon4: 'Digit4',
-  weapon5: 'Digit5',
-  weapon6: 'Digit6',
-  weapon7: 'Digit7',
-  weapon8: 'Digit8',
 };
 
 export const KEYBIND_META = [
@@ -36,14 +31,9 @@ export const KEYBIND_META = [
   { action: 'jump',         label: 'ジャンプ',         group: 'アクション' },
   { action: 'gravity',      label: '重力反転',         group: 'アクション' },
   { action: 'dodge',        label: '弾よけステップ',   group: 'アクション' },
-  { action: 'weapon1',      label: '武器 1（AR）',     group: '武器' },
-  { action: 'weapon2',      label: '武器 2（SMG）',    group: '武器' },
-  { action: 'weapon3',      label: '武器 3（SR）',     group: '武器' },
-  { action: 'weapon4',      label: '武器 4（PISTOL）', group: '武器' },
-  { action: 'weapon5',      label: '武器 5（SHOTGUN）', group: '武器' },
-  { action: 'weapon6',      label: '武器 6（BUBBLE）',  group: '武器' },
-  { action: 'weapon7',      label: '武器 7（DISC）',    group: '武器' },
-  { action: 'weapon8',      label: '武器 8（WAVE）',    group: '武器' },
+  { action: 'weapon1',      label: '武器スロット 1',   group: '武器' },
+  { action: 'weapon2',      label: '武器スロット 2',   group: '武器' },
+  { action: 'weapon3',      label: '武器スロット 3',   group: '武器' },
 ];
 
 export function formatKeyCode(code) {

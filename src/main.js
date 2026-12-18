@@ -14,6 +14,10 @@ import {
   TURF_CFG,
   DIFFICULTIES,
   WEAPONS,
+  LOADOUT_SIZE,
+  DEFAULT_LOADOUT,
+  WEAPON_ICON_MAP,
+  getWeaponById,
   PASTEL_PALETTE,
   pickDistinctPastelPair,
   getPastelById,
@@ -181,6 +185,233 @@ function setSelectedRule(rule) {
   }
 }
 
+// ===== 試合前 3武器ロードアウト選択管理 =====
+const LOADOUT_STORAGE_KEY = 'ricochet_toybox_loadout_v1';
+
+function loadSavedLoadout() {
+  try {
+    const raw = localStorage.getItem(LOADOUT_STORAGE_KEY);
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) {
+        const valid = [...new Set(arr.filter((id) => WEAPONS.some((w) => w.id === id)))].slice(0, LOADOUT_SIZE);
+        if (valid.length === LOADOUT_SIZE) return valid;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return [...DEFAULT_LOADOUT];
+}
+
+function saveLoadout(ids) {
+  try {
+    localStorage.setItem(LOADOUT_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+const loadoutState = {
+  active: false,
+  selected: loadSavedLoadout(),
+  mode: 'npc',       // 'npc' | 'practice' | 'online'
+  diff: 'normal',
+  role: 'host',
+  roomCode: '',
+  onlineConfig: null,
+  localReady: false,
+  remoteReady: false,
+};
+
+const loadoutTrayEl = document.getElementById('loadout-tray');
+const loadoutGridEl = document.getElementById('loadout-grid');
+const loadoutCountBadgeEl = document.getElementById('loadout-count-badge');
+const loadoutModePillEl = document.getElementById('loadout-mode-pill');
+const loadoutOppStatusEl = document.getElementById('loadout-opp-status');
+const loadoutStatusNoteEl = document.getElementById('loadout-status-note');
+const btnLoadoutStart = document.getElementById('btn-loadout-start');
+
+function applySelectedLoadoutToGame() {
+  const chosen = loadoutState.selected.length === LOADOUT_SIZE
+    ? [...loadoutState.selected]
+    : [...DEFAULT_LOADOUT];
+  saveLoadout(chosen);
+  player.setLoadout(chosen);
+  hud.setLoadout(chosen);
+}
+
+function renderLoadoutUI() {
+  const count = loadoutState.selected.length;
+  const isOnline = loadoutState.mode === 'online';
+  const locked = isOnline && loadoutState.localReady;
+
+  if (loadoutModePillEl) {
+    if (loadoutState.mode === 'npc') {
+      const ruleTag = state.selectedRule === 'turf' ? 'TURF' : '5KILL';
+      loadoutModePillEl.textContent = `VS NPC // ${loadoutState.diff.toUpperCase()} (${ruleTag})`;
+    } else if (loadoutState.mode === 'practice') {
+      loadoutModePillEl.textContent = state.selectedRule === 'turf' ? 'TURF PRACTICE' : 'FREE PRACTICE';
+    } else {
+      const ruleTag = (loadoutState.onlineConfig?.rule || state.selectedRule) === 'turf' ? 'TURF' : '5KILL';
+      loadoutModePillEl.textContent = `ONLINE 1V1 // ${loadoutState.roomCode} (${ruleTag})`;
+    }
+  }
+
+  if (loadoutOppStatusEl) {
+    loadoutOppStatusEl.classList.toggle('hidden', !isOnline);
+    loadoutOppStatusEl.classList.toggle('is-ready', loadoutState.remoteReady);
+    loadoutOppStatusEl.textContent = loadoutState.remoteReady ? '相手：READY!' : '相手：武器選択中…';
+  }
+
+  if (loadoutCountBadgeEl) {
+    loadoutCountBadgeEl.textContent = `${count} / ${LOADOUT_SIZE} 選択済み`;
+    loadoutCountBadgeEl.classList.toggle('incomplete', count < LOADOUT_SIZE);
+  }
+
+  // 上部 3スロットトレイ描画
+  if (loadoutTrayEl) {
+    loadoutTrayEl.innerHTML = '';
+    for (let i = 0; i < LOADOUT_SIZE; i++) {
+      const wId = loadoutState.selected[i];
+      const pill = document.createElement('div');
+      if (wId) {
+        const w = getWeaponById(wId);
+        pill.className = 'lo-slot-pill';
+        pill.title = locked ? '準備完了済み' : 'クリックで外す';
+        pill.innerHTML = `
+          <span class="lo-slot-num">${i + 1}</span>
+          <svg class="lo-slot-svg" viewBox="0 0 124 64" aria-hidden="true">
+            <use href="${WEAPON_ICON_MAP[w.id] || '#toy-gun-ar'}"></use>
+          </svg>
+          <span class="lo-slot-name">${w.shortName}</span>
+        `;
+        if (!locked) {
+          pill.addEventListener('click', () => {
+            loadoutState.selected.splice(i, 1);
+            renderLoadoutUI();
+          });
+        }
+      } else {
+        pill.className = 'lo-slot-pill empty';
+        pill.textContent = `SLOT ${i + 1}（空き）`;
+      }
+      loadoutTrayEl.appendChild(pill);
+    }
+  }
+
+  // 全8種トイガンカード描画
+  if (loadoutGridEl) {
+    loadoutGridEl.innerHTML = '';
+    const isFull = count >= LOADOUT_SIZE;
+    for (const w of WEAPONS) {
+      const slotPos = loadoutState.selected.indexOf(w.id);
+      const isSelected = slotPos !== -1;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = `lo-card${isSelected ? ' selected' : ''}${isFull ? ' is-full' : ''}`;
+      card.setAttribute('data-weapon-id', w.id);
+      card.innerHTML = `
+        <div class="lo-card-top">
+          <span class="lo-bounce-tag">MAX ${w.maxBounces}</span>
+          ${isSelected ? `<span class="lo-slot-badge">SLOT ${slotPos + 1}</span>` : ''}
+        </div>
+        <div class="lo-blister">
+          <svg class="lo-gun-svg" viewBox="0 0 124 64" aria-hidden="true">
+            <use href="${WEAPON_ICON_MAP[w.id] || '#toy-gun-ar'}"></use>
+          </svg>
+        </div>
+        <span class="lo-name">${w.name}</span>
+        <span class="lo-ability">${w.abilityName}</span>
+        <span class="lo-desc">${w.abilityDesc}</span>
+      `;
+      card.addEventListener('click', () => {
+        if (locked) return;
+        const idx = loadoutState.selected.indexOf(w.id);
+        if (idx !== -1) {
+          loadoutState.selected.splice(idx, 1);
+        } else if (loadoutState.selected.length < LOADOUT_SIZE) {
+          loadoutState.selected.push(w.id);
+        } else {
+          // 3本満タン時に別の武器を押したら SLOT 3 とスマート入れ替え
+          loadoutState.selected[LOADOUT_SIZE - 1] = w.id;
+        }
+        renderLoadoutUI();
+      });
+      loadoutGridEl.appendChild(card);
+    }
+  }
+
+  if (btnLoadoutStart) {
+    const canGo = count === LOADOUT_SIZE;
+    btnLoadoutStart.disabled = !canGo;
+    if (!canGo) {
+      btnLoadoutStart.textContent = `あと ${LOADOUT_SIZE - count} 本選んでください`;
+    } else if (isOnline) {
+      btnLoadoutStart.textContent = loadoutState.localReady
+        ? '相手の準備を待機中…（クリックで選び直す）'
+        : '準備完了！（READY）';
+    } else {
+      btnLoadoutStart.textContent = 'この3本でバトル開始！';
+    }
+  }
+
+  if (loadoutStatusNoteEl) {
+    if (isOnline) {
+      if (loadoutState.localReady && !loadoutState.remoteReady) {
+        loadoutStatusNoteEl.innerHTML = 'あなたの準備は完了しました！<strong>相手の武器選択完了を待っています…</strong>';
+      } else if (loadoutState.remoteReady && !loadoutState.localReady) {
+        loadoutStatusNoteEl.innerHTML = '<strong>相手の準備が完了しています！</strong> 3本選んで「準備完了！」を押すと試合が始まります。';
+      } else {
+        loadoutStatusNoteEl.innerHTML = 'マッチング完了！全8種から持ち込む<strong>3本</strong>を選んで「準備完了！」を押してください（満タン時に別武器を押すとSLOT 3と入替）。';
+      }
+    } else {
+      loadoutStatusNoteEl.innerHTML = '全8種から試合に持ち込む<strong>3本</strong>を選んでください（満タン時に別武器を押すとSLOT 3と入替）。';
+    }
+  }
+}
+
+function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = '', config = null }) {
+  sound.ensure();
+  state.mode = 'title';
+  state.paused = false;
+  state.matchOver = false;
+  player.enabled = false;
+  player.setScoping(false);
+  player.exitPointerLock();
+  hud.setScope(false);
+  hud.setResumeHint(false);
+
+  loadoutState.active = true;
+  loadoutState.mode = mode;
+  loadoutState.diff = diff;
+  loadoutState.role = role;
+  loadoutState.roomCode = roomCode;
+  loadoutState.onlineConfig = config;
+  loadoutState.localReady = false;
+  loadoutState.remoteReady = false;
+  if (loadoutState.selected.length !== LOADOUT_SIZE) {
+    loadoutState.selected = loadSavedLoadout();
+  }
+
+  renderLoadoutUI();
+  hud.showScreen('loadout');
+}
+
+function launchPendingMatch() {
+  if (!loadoutState.active) return;
+  loadoutState.active = false;
+  applySelectedLoadoutToGame();
+
+  if (loadoutState.mode === 'npc') {
+    startNpcMatch(loadoutState.diff);
+  } else if (loadoutState.mode === 'practice') {
+    startPracticeMode();
+  } else if (loadoutState.mode === 'online') {
+    startOnlineMatch(loadoutState.role, loadoutState.roomCode, loadoutState.onlineConfig);
+  }
+}
+
 // ===== マッチ開始・リマッチ =====
 function startNpcMatch(diffKey) {
   sound.ensure();
@@ -334,6 +565,9 @@ function startOnlineMatch(role, roomCode, config = null) {
 
 function returnToTitle() {
   net.disconnect();
+  loadoutState.active = false;
+  loadoutState.localReady = false;
+  loadoutState.remoteReady = false;
   state.mode = 'title';
   state.paused = false;
   state.matchOver = false;
@@ -525,6 +759,7 @@ net.onHostReady = (code) => {
 };
 
 net.onConnected = (role, code) => {
+  state.localRole = role;
   if (role === 'host') {
     const [hostCol, guestCol] = pickDistinctPastelPair();
     const cfg = {
@@ -533,15 +768,20 @@ net.onConnected = (role, code) => {
       hostColorId: hostCol.id,
       guestColorId: guestCol.id,
     };
-    net.send({ type: 'matchStart', ...cfg });
-    startOnlineMatch('host', code, cfg);
+    net.send({ type: 'matchLobby', ...cfg });
+    openLoadoutSelect({ mode: 'online', role: 'host', roomCode: code, config: cfg });
   } else {
-    // ゲストはホストからの matchStart を受け取るまで暫定開始し、受信即同期
-    startOnlineMatch('guest', code, null);
+    // ゲスト：マッチング成立と同時に武器選択画面へ遷移（直後に届く matchLobby でルール等を同期）
+    openLoadoutSelect({ mode: 'online', role: 'guest', roomCode: code, config: null });
   }
 };
 
 net.onDisconnected = () => {
+  if (loadoutState.active && loadoutState.mode === 'online') {
+    loadoutState.active = false;
+    hud.showScreen('home');
+    return;
+  }
   if (state.mode === 'online') {
     hud.showKillBanner('OPPONENT DISCONNECTED', '#ff9eb5');
     setTimeout(() => {
@@ -552,7 +792,29 @@ net.onDisconnected = () => {
 
 net.onMessage = (msg) => {
   if (!msg || typeof msg !== 'object') return;
-  if (msg.type === 'matchStart') {
+  if (msg.type === 'matchLobby') {
+    if (loadoutState.active && loadoutState.mode === 'online') {
+      loadoutState.onlineConfig = msg;
+      renderLoadoutUI();
+    } else {
+      openLoadoutSelect({ mode: 'online', role: state.localRole, roomCode: net.roomCode, config: msg });
+    }
+  } else if (msg.type === 'loadoutReady') {
+    if (!loadoutState.active || loadoutState.mode !== 'online') return;
+    loadoutState.remoteReady = Boolean(msg.ready);
+    renderLoadoutUI();
+    if (loadoutState.localReady && loadoutState.remoteReady) {
+      if (loadoutState.role === 'host') {
+        net.send({ type: 'battleGo' });
+      }
+      launchPendingMatch();
+    }
+  } else if (msg.type === 'battleGo') {
+    if (loadoutState.active && loadoutState.mode === 'online') {
+      launchPendingMatch();
+    }
+  } else if (msg.type === 'matchStart') {
+    applySelectedLoadoutToGame();
     startOnlineMatch(state.localRole, net.roomCode, msg);
   } else if (msg.type === 'turfSync') {
     if (state.rule === 'turf' && typeof msg.timeLeft === 'number') {
@@ -633,7 +895,12 @@ net.onMessage = (msg) => {
     figEffects.spawnMagnetLanding(p, u);
     sound.playGravityShift();
   } else if (msg.type === 'rematch') {
-    startOnlineMatch(state.localRole, net.roomCode, msg.config || null);
+    openLoadoutSelect({
+      mode: 'online',
+      role: state.localRole,
+      roomCode: net.roomCode,
+      config: msg.config || null,
+    });
   }
 };
 
@@ -653,12 +920,51 @@ document.querySelectorAll('.btn-rule').forEach((btn) => {
 document.querySelectorAll('.btn-diff').forEach((btn) => {
   btn.addEventListener('click', () => {
     const diff = btn.getAttribute('data-diff') || 'normal';
-    startNpcMatch(diff);
+    openLoadoutSelect({ mode: 'npc', diff });
   });
 });
 
 document.getElementById('btn-practice')?.addEventListener('click', () => {
-  startPracticeMode();
+  openLoadoutSelect({ mode: 'practice' });
+});
+
+// ロードアウト選択画面ボタン
+document.getElementById('btn-loadout-random')?.addEventListener('click', () => {
+  if (loadoutState.mode === 'online' && loadoutState.localReady) return;
+  const ids = WEAPONS.map((w) => w.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  loadoutState.selected = ids.slice(0, LOADOUT_SIZE);
+  renderLoadoutUI();
+});
+
+document.getElementById('btn-loadout-back')?.addEventListener('click', () => {
+  if (loadoutState.mode === 'online') {
+    net.disconnect();
+  }
+  loadoutState.active = false;
+  loadoutState.localReady = false;
+  loadoutState.remoteReady = false;
+  hud.showScreen('home');
+});
+
+btnLoadoutStart?.addEventListener('click', () => {
+  if (loadoutState.selected.length !== LOADOUT_SIZE) return;
+  if (loadoutState.mode === 'online') {
+    loadoutState.localReady = !loadoutState.localReady;
+    net.send({ type: 'loadoutReady', ready: loadoutState.localReady });
+    renderLoadoutUI();
+    if (loadoutState.localReady && loadoutState.remoteReady) {
+      if (loadoutState.role === 'host') {
+        net.send({ type: 'battleGo' });
+      }
+      launchPendingMatch();
+    }
+  } else {
+    launchPendingMatch();
+  }
 });
 
 document.getElementById('btn-open-online')?.addEventListener('click', () => {
@@ -742,9 +1048,9 @@ document.getElementById('btn-resume-game')?.addEventListener('click', () => {
 
 function doRematch() {
   if (state.mode === 'npc') {
-    startNpcMatch(state.difficulty);
+    openLoadoutSelect({ mode: 'npc', diff: state.difficulty });
   } else if (state.mode === 'practice') {
-    startPracticeMode();
+    openLoadoutSelect({ mode: 'practice' });
   } else if (state.mode === 'online' && net.connected) {
     const [hostCol, guestCol] = pickDistinctPastelPair();
     const cfg = {
@@ -754,7 +1060,7 @@ function doRematch() {
       guestColorId: guestCol.id,
     };
     net.send({ type: 'rematch', config: cfg });
-    startOnlineMatch(state.localRole, net.roomCode, cfg);
+    openLoadoutSelect({ mode: 'online', role: state.localRole, roomCode: net.roomCode, config: cfg });
   } else {
     returnToTitle();
   }

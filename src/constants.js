@@ -358,6 +358,24 @@ export const WEAPONS = [
   },
 ];
 
+export const LOADOUT_SIZE = 3;
+export const DEFAULT_LOADOUT = ['ar', 'shotgun', 'disc'];
+
+export const WEAPON_ICON_MAP = {
+  ar: '#toy-gun-ar',
+  smg: '#toy-gun-smg',
+  sniper: '#toy-gun-sr',
+  pistol: '#toy-gun-pistol',
+  shotgun: '#toy-gun-shotgun',
+  launcher: '#toy-gun-launcher',
+  disc: '#toy-gun-disc',
+  wave: '#toy-gun-wave',
+};
+
+export function getWeaponById(id) {
+  return WEAPONS.find((w) => w.id === id) || WEAPONS[0];
+}
+
 export const DIFFICULTIES = {
   easy: {
     label: 'NPC (EASY)',
