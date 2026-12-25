@@ -20,8 +20,11 @@ export const HUD_VFX_CFG = {
   LOW_HP_PULSE_MIN: 0.28,
   LOW_HP_PULSE_MAX: 0.66,
 
-  KILL_SAT_BOOST: 0.38,        // キル時の一瞬の彩度アップ量（1.0 + 0.38）
-  KILL_SAT_DURATION: 0.42,
+  KILL_SAT_BOOST: 1.15,        // キル時の一瞬の彩度アップ量（ピーク時 saturate(2.15)）
+  KILL_CONTRAST_BOOST: 0.12,   // キル時の軽いコントラスト強調（白背景でも鮮やかに映える）
+  KILL_BRIGHTNESS_BOOST: 0.08, // キル時の一瞬の明るさポップ
+  KILL_SAT_HOLD: 0.13,         // ヒットストップ直後までピークを維持する時間（秒）
+  KILL_SAT_DURATION: 0.58,     // 彩度アップ全体の長さ（秒）
 };
 
 const _proj = new THREE.Vector3();
@@ -747,15 +750,20 @@ export class HudManager {
       if (this._gravFlashTimer <= 0 && this.gravityFlash) this.gravityFlash.style.opacity = '0';
     }
 
-    // キル時の一瞬の彩度アップ減衰
+    // キル時の一瞬の彩度アップ（ヒットストップ直後までピークを保持してから滑らかに減衰）
     if (this._killSatTimer > 0 && this.gameContainer) {
       this._killSatTimer = Math.max(0, this._killSatTimer - dt);
-      const t = this._killSatTimer / HUD_VFX_CFG.KILL_SAT_DURATION;
-      const boost = prefersReducedMotion() ? HUD_VFX_CFG.KILL_SAT_BOOST * 0.35 : HUD_VFX_CFG.KILL_SAT_BOOST;
-      const sat = 1 + boost * t * t;
-      const bri = 1 + 0.05 * t * t;
+      const elapsed = HUD_VFX_CFG.KILL_SAT_DURATION - this._killSatTimer;
+      const fadeDur = Math.max(0.05, HUD_VFX_CFG.KILL_SAT_DURATION - HUD_VFX_CFG.KILL_SAT_HOLD);
+      const env = elapsed < HUD_VFX_CFG.KILL_SAT_HOLD
+        ? 1.0
+        : Math.pow(Math.max(0, this._killSatTimer / fadeDur), 1.5);
+      const reducedMult = prefersReducedMotion() ? 0.45 : 1.0;
+      const sat = 1 + HUD_VFX_CFG.KILL_SAT_BOOST * reducedMult * env;
+      const con = 1 + HUD_VFX_CFG.KILL_CONTRAST_BOOST * reducedMult * env;
+      const bri = 1 + HUD_VFX_CFG.KILL_BRIGHTNESS_BOOST * reducedMult * env;
       if (this._killSatTimer > 0.001) {
-        this.gameContainer.style.filter = `saturate(${sat.toFixed(3)}) brightness(${bri.toFixed(3)})`;
+        this.gameContainer.style.filter = `saturate(${sat.toFixed(3)}) contrast(${con.toFixed(3)}) brightness(${bri.toFixed(3)})`;
         this._killSatApplied = true;
       } else {
         this.gameContainer.style.filter = '';
