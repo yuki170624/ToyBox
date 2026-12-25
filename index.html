@@ -262,6 +262,35 @@
   <div id="gravity-flash" aria-hidden="true"></div>
   <div id="low-hp-vignette" aria-hidden="true"></div>
 
+  <!-- 試合開始演出オーバーレイ（VSカード → 視点寄せ → 3・2・1・GO!） -->
+  <div id="intro-overlay" class="hidden" aria-hidden="true">
+    <div id="intro-go-flash"></div>
+    <div id="intro-vs-card" class="hidden">
+      <div class="intro-stage-head">
+        <span id="intro-stage-name" class="intro-stage-name">DREAM TOYLAND</span>
+        <span id="intro-rule-pill" class="intro-rule-pill">TURF WAR // 90s</span>
+      </div>
+      <div class="intro-vs-row">
+        <div id="intro-p-card" class="intro-fighter-card is-left">
+          <span id="intro-p-swatch" class="intro-swatch"></span>
+          <div class="intro-fighter-meta">
+            <span id="intro-p-name" class="intro-fighter-name">YOU</span>
+            <span id="intro-p-color-name" class="intro-color-tag">MINT</span>
+          </div>
+        </div>
+        <div class="intro-vs-badge">VS</div>
+        <div id="intro-e-card" class="intro-fighter-card is-right">
+          <div class="intro-fighter-meta is-right">
+            <span id="intro-e-name" class="intro-fighter-name">NPC</span>
+            <span id="intro-e-color-name" class="intro-color-tag">PEACH</span>
+          </div>
+          <span id="intro-e-swatch" class="intro-swatch"></span>
+        </div>
+      </div>
+    </div>
+    <div id="intro-countdown" class="hidden">3</div>
+  </div>
+
   <!-- ==================== IN-GAME HUD ==================== -->
   <div id="hud" class="hidden">
     <!-- ワールド空間ダメージ数字レイヤー（プール管理） -->
@@ -335,6 +364,9 @@
     <!-- 跳弾 / 0反射フィードバック & キルバナー -->
     <div id="feedback-banner" class="hidden"></div>
     <div id="kill-banner" class="hidden"></div>
+
+    <!-- 右上：キルフィード（反射回数・武器アイコン付き） -->
+    <div id="kill-feed" aria-live="polite"></div>
 
     <!-- 左下：マグネットブーツ & プラスチックアーマー計器 -->
     <div id="hud-bottom-left">
@@ -690,11 +722,48 @@
         </div>
 
         <!-- 選択中3スロットトレイ -->
-        <div class="loadout-tray-wrap">
+        <div id="loadout-tray-wrap" class="loadout-tray-wrap">
           <div id="loadout-tray" class="loadout-tray"></div>
           <div class="loadout-tray-side">
             <span id="loadout-count-badge" class="loadout-count-badge">3 / 3 選択済み</span>
             <button id="btn-loadout-random" type="button" class="btn btn-ghost btn-mini-toy">🎲 ランダム3本</button>
+          </div>
+        </div>
+
+        <!-- 選択武器 3D 回転プレビュー＆性能バー（4項目） -->
+        <div id="loadout-showcase" class="loadout-showcase">
+          <div class="lo-preview-stage">
+            <canvas id="loadout-preview-canvas" class="lo-preview-canvas" aria-label="武器3Dプレビュー"></canvas>
+            <span id="lo-preview-badge" class="lo-preview-badge">3D PREVIEW // DRAG TO SPIN</span>
+          </div>
+          <div class="lo-spec-panel">
+            <div class="lo-spec-head">
+              <span id="lo-spec-name" class="lo-spec-name">TOY ASSAULT</span>
+              <span id="lo-spec-ability" class="lo-spec-ability">BOUNCE GROW</span>
+            </div>
+            <p id="lo-spec-desc" class="lo-spec-desc">反射ごとにインク範囲拡大</p>
+            <div class="lo-stat-list">
+              <div class="lo-stat-row">
+                <span class="lo-stat-label">ダメージ</span>
+                <div class="lo-stat-track"><div id="lo-stat-damage-bar" class="lo-stat-fill is-damage"></div></div>
+                <span id="lo-stat-damage-val" class="lo-stat-val">24</span>
+              </div>
+              <div class="lo-stat-row">
+                <span class="lo-stat-label">連射</span>
+                <div class="lo-stat-track"><div id="lo-stat-firerate-bar" class="lo-stat-fill is-firerate"></div></div>
+                <span id="lo-stat-firerate-val" class="lo-stat-val">8.7/s</span>
+              </div>
+              <div class="lo-stat-row">
+                <span class="lo-stat-label">反射回数</span>
+                <div class="lo-stat-track"><div id="lo-stat-bounces-bar" class="lo-stat-fill is-bounces"></div></div>
+                <span id="lo-stat-bounces-val" class="lo-stat-val">MAX 3</span>
+              </div>
+              <div class="lo-stat-row">
+                <span class="lo-stat-label">移動</span>
+                <div class="lo-stat-track"><div id="lo-stat-mobility-bar" class="lo-stat-fill is-mobility"></div></div>
+                <span id="lo-stat-mobility-val" class="lo-stat-val">100%</span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -748,12 +817,19 @@
             </div>
             <input id="ads-sens-slider" class="toy-slider" type="range" min="0.15" max="1.2" step="0.05" value="0.45" />
           </div>
-          <div class="sens-row sens-row-full">
+          <div class="sens-row">
             <div class="sens-label-row">
               <span class="sens-name">画面の揺れ（カメラシェイク）</span>
               <span id="shake-value" class="sens-val">100%</span>
             </div>
             <input id="shake-slider" class="toy-slider" type="range" min="0" max="100" step="5" value="100" />
+          </div>
+          <div class="sens-row">
+            <div class="sens-label-row">
+              <span class="sens-name">HUDの大きさ</span>
+              <span id="hud-scale-value" class="sens-val">100%</span>
+            </div>
+            <input id="hud-scale-slider" class="toy-slider" type="range" min="75" max="125" step="5" value="100" />
           </div>
         </div>
 
@@ -770,11 +846,57 @@
       <!-- 勝敗リザルト -->
       <div id="menu-result" class="menu-section hidden">
         <div class="result-card-inner">
-          <div id="result-badge" class="result-badge">VICTORY!</div>
-          <div id="result-score" class="result-score">5 - 2</div>
-          <p id="result-detail" class="small-note"></p>
+          <div class="result-hero-row">
+            <div id="result-badge" class="result-badge">VICTORY!</div>
+            <div class="result-score-col">
+              <div id="result-score" class="result-score">5 - 2</div>
+              <p id="result-detail" class="small-note"></p>
+            </div>
+          </div>
+
+          <!-- 試合統計カウントアップグリッド（6項目） -->
+          <div class="result-stats-grid" aria-label="試合統計">
+            <div class="result-stat-box">
+              <span class="rs-label">命中率</span>
+              <span id="stat-accuracy" class="rs-val">0%</span>
+            </div>
+            <div class="result-stat-box">
+              <span class="rs-label">平均反射回数</span>
+              <span id="stat-avg-bounce" class="rs-val">0.0回</span>
+            </div>
+            <div class="result-stat-box">
+              <span class="rs-label">最大反射キル</span>
+              <span id="stat-max-bounce" class="rs-val">0反射</span>
+            </div>
+            <div class="result-stat-box">
+              <span class="rs-label">ヘッドショット</span>
+              <span id="stat-headshots" class="rs-val">0回</span>
+            </div>
+            <div class="result-stat-box">
+              <span class="rs-label">塗り面積</span>
+              <span id="stat-turf-pct" class="rs-val">0.0%</span>
+            </div>
+            <div class="result-stat-box">
+              <span class="rs-label">0反射ブロック</span>
+              <span id="stat-zero-blocks" class="rs-val">0回</span>
+            </div>
+          </div>
+
+          <!-- ベストショット（試合中最大反射キル） -->
+          <div id="result-best-shot" class="result-best-shot">
+            <span class="best-shot-tag">★ BEST SHOT</span>
+            <div class="best-shot-gun-wrap" aria-hidden="true">
+              <svg class="best-shot-svg" viewBox="0 0 124 64">
+                <use id="best-shot-use" href="#toy-gun-ar" />
+              </svg>
+            </div>
+            <div class="best-shot-info">
+              <span id="best-shot-title" class="best-shot-title">NO RICOCHET KILL YET</span>
+              <span id="best-shot-meta" class="best-shot-meta">壁や鏡で反射させてキルを決めよう！</span>
+            </div>
+          </div>
         </div>
-        <div class="pause-actions">
+        <div class="result-actions-row">
           <button id="btn-result-rematch" class="btn primary">もう1戦リマッチ！</button>
           <button id="btn-result-title" class="btn btn-ghost">タイトル画面へ戻る</button>
         </div>

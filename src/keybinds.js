@@ -5,6 +5,7 @@ export const DEFAULT_SETTINGS = {
   sensitivity: 1.0,
   adsSensitivity: 0.45,
   cameraShake: 1.0,
+  hudScale: 1.0,
 };
 
 export const DEFAULT_KEYBINDS = {
@@ -98,6 +99,9 @@ export class KeybindManager {
           if (typeof parsedSet.cameraShake === 'number' && Number.isFinite(parsedSet.cameraShake)) {
             this.settings.cameraShake = Math.min(1.0, Math.max(0.0, parsedSet.cameraShake));
           }
+          if (typeof parsedSet.hudScale === 'number' && Number.isFinite(parsedSet.hudScale)) {
+            this.settings.hudScale = Math.min(1.25, Math.max(0.75, parsedSet.hudScale));
+          }
         }
       }
     } catch {
@@ -144,6 +148,18 @@ export class KeybindManager {
     const raw = Number(val);
     const n = Number.isFinite(raw) ? Math.min(1.0, Math.max(0.0, raw)) : 1.0;
     this.settings.cameraShake = Math.round(n * 100) / 100;
+    this.save();
+    this._emit();
+  }
+
+  getHudScale() {
+    return this.settings.hudScale;
+  }
+
+  setHudScale(val) {
+    const raw = Number(val);
+    const n = Number.isFinite(raw) ? Math.min(1.25, Math.max(0.75, raw)) : 1.0;
+    this.settings.hudScale = Math.round(n * 100) / 100;
     this.save();
     this._emit();
   }

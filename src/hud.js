@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WEAPONS, PLAYER_CFG, DEFAULT_LOADOUT, WEAPON_ICON_MAP, getWeaponById } from './constants.js';
 import { getGravityLabel } from './physics.js';
 import { prefersReducedMotion } from './juice.js';
+import { sound } from './audio.js';
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 19;
 
@@ -25,6 +26,16 @@ export const HUD_VFX_CFG = {
   KILL_BRIGHTNESS_BOOST: 0.04, // 白飛びを避けつつわずかに明るく抜ける補正
   KILL_SAT_HOLD: 0.20,         // ピークの鮮やかさをしっかり維持する時間（秒）
   KILL_SAT_DURATION: 0.72,     // 彩度アップ全体の長さ（秒）
+
+  // P4: 画面遷移・HUDモーション・カウントアップ調整定数
+  SCREEN_EXIT_MS: 160,         // 旧画面のフェード＋縮小退場時間
+  OVERLAY_HIDE_MS: 210,        // メニューオーバーレイのフェードアウト時間
+  HP_GHOST_DELAY: 0.24,        // HP減少後、白い遅延バーが追いかけ始めるまでの溜め時間（秒）
+  HP_GHOST_SPEED: 7.2,         // 白い遅延バーの追従速度（指数補間係数）
+  TURF_LERP_SPEED: 8.5,        // ナワバリ塗り比率の滑らか追従速度
+  KILL_FEED_MAX: 4,            // 画面右上キルフィード最大表示件数
+  KILL_FEED_LIFE: 5.2,         // キルフィード1件の寿命（秒）
+  RESULT_COUNTUP_DURATION: 0.85, // リザルト統計カウントアップ所要時間（秒）
 };
 
 const _proj = new THREE.Vector3();
@@ -93,6 +104,7 @@ export class HudManager {
     this.gravitySurface = document.getElementById('gravity-surface-name');
     this.gravityCdText = document.getElementById('gravity-cd-text');
     this.gravityCdCircle = document.getElementById('gravity-cd-circle');
+    this.dodgeMiniRow = document.querySelector('.dodge-mini-row');
     this.dodgeBarFill = document.getElementById('dodge-bar-fill');
     this.dodgeCdText = document.getElementById('dodge-cd-text');
 
@@ -109,6 +121,7 @@ export class HudManager {
     this.hitMarker = document.getElementById('hit-marker');
     this.feedbackBanner = document.getElementById('feedback-banner');
     this.killBanner = document.getElementById('kill-banner');
+    this.killFeedEl = document.getElementById('kill-feed');
     this.scopeOverlay = document.getElementById('scope-overlay');
     this.crosshair = document.getElementById('crosshair');
     this.damageFlash = document.getElementById('damage-flash');
@@ -118,20 +131,70 @@ export class HudManager {
     this.damageDirLayer = document.getElementById('damage-dir-layer');
     this.resumeHint = document.getElementById('resume-hint');
 
+    // 試合開始演出要素
+    this.introOverlay = document.getElementById('intro-overlay');
+    this.introGoFlash = document.getElementById('intro-go-flash');
+    this.introVsCard = document.getElementById('intro-vs-card');
+    this.introStageName = document.getElementById('intro-stage-name');
+    this.introRulePill = document.getElementById('intro-rule-pill');
+    this.introPCard = document.getElementById('intro-p-card');
+    this.introPName = document.getElementById('intro-p-name');
+    this.introPColorName = document.getElementById('intro-p-color-name');
+    this.introECard = document.getElementById('intro-e-card');
+    this.introEName = document.getElementById('intro-e-name');
+    this.introEColorName = document.getElementById('intro-e-color-name');
+    this.introCountdown = document.getElementById('intro-countdown');
+
+    // リザルト＆統計＆ベストショット要素
     this.resultBadge = document.getElementById('result-badge');
     this.resultScore = document.getElementById('result-score');
     this.resultDetail = document.getElementById('result-detail');
+    this.statAccuracy = document.getElementById('stat-accuracy');
+    this.statAvgBounce = document.getElementById('stat-avg-bounce');
+    this.statMaxBounce = document.getElementById('stat-max-bounce');
+    this.statHeadshots = document.getElementById('stat-headshots');
+    this.statTurfPct = document.getElementById('stat-turf-pct');
+    this.statZeroBlocks = document.getElementById('stat-zero-blocks');
+    this.resultBestShot = document.getElementById('result-best-shot');
+    this.bestShotUse = document.getElementById('best-shot-use');
+    this.bestShotTitle = document.getElementById('best-shot-title');
+    this.bestShotMeta = document.getElementById('best-shot-meta');
 
     this.onlineStatus = document.getElementById('online-status');
     this.hostCodeBox = document.getElementById('host-code-box');
     this.hostCodeValue = document.getElementById('host-code-value');
     this.joinCodeInput = document.getElementById('join-code-input');
 
+    // 画面遷移一元管理状態
+    this._currentScreen = 'home';
+    this._screenSeq = 0;
+    this._screenTimer = null;
+    this._overlayHideTimer = null;
+
     this._prevPlayerScore = 0;
     this._prevEnemyScore = 0;
     this._prevHp = PLAYER_CFG.MAX_HP;
+    this._hpTargetPct = 100;
+    this._hpGhostPct = 100;
+    this._hpGhostDelayTimer = 0;
     this._prevSurfaceName = 'FLOOR';
     this._wasCooling = false;
+    this._wasDodgeCooling = false;
+
+    // ナワバリゲージ滑らか補間＆残り10秒秒切り替わり追跡
+    this._turfTargetPlayer = 50;
+    this._turfTargetEnemy = 50;
+    this._turfDisplayPlayer = 50;
+    this._turfDisplayEnemy = 50;
+    this._turfLastUrgentSec = -1;
+
+    // キルフィードキュー
+    this._killFeedItems = [];
+
+    // リザルト統計カウントアップ状態
+    this._resultCountActive = false;
+    this._resultCountElapsed = 0;
+    this._resultTargetStats = null;
 
     this._hitTimer = 0;
     this._feedbackTimer = 0;
@@ -139,7 +202,6 @@ export class HudManager {
     this._dmgFlashTimer = 0;
     this._gravFlashTimer = 0;
     this._recoilTimer = 0;
-    this._ghostTimeout = null;
 
     // 低HP演出＆キル彩度ブースト状態
     this._lowHpActive = false;
@@ -212,38 +274,132 @@ export class HudManager {
     setTimeout(() => el.classList.remove(cls), durationMs);
   }
 
+  _getSectionEl(name) {
+    if (name === 'home') return this.menuHome;
+    if (name === 'online') return this.menuOnline;
+    if (name === 'loadout') return this.menuLoadout;
+    if (name === 'pause') return this.menuPause;
+    if (name === 'settings') return this.menuSettings;
+    if (name === 'result') return this.menuResult;
+    return null;
+  }
+
+  _allSections() {
+    return [
+      this.menuHome,
+      this.menuOnline,
+      this.menuLoadout,
+      this.menuPause,
+      this.menuSettings,
+      this.menuResult,
+    ].filter(Boolean);
+  }
+
+  _applyStaggerEnter(sectionEl) {
+    if (!sectionEl) return;
+    sectionEl.classList.remove('is-exiting', 'is-entering');
+    const children = Array.from(sectionEl.children);
+    children.forEach((child, idx) => {
+      child.style.setProperty('--stagger-i', String(Math.min(idx, 10)));
+    });
+    void sectionEl.offsetWidth;
+    sectionEl.classList.add('is-entering');
+  }
+
+  setHudScale(scale) {
+    const s = Math.min(1.25, Math.max(0.75, Number(scale) || 1.0));
+    document.documentElement.style.setProperty('--hud-scale', s.toFixed(2));
+  }
+
   showScreen(name) {
-    this.menuHome.classList.add('hidden');
-    this.menuOnline.classList.add('hidden');
-    if (this.menuLoadout) this.menuLoadout.classList.add('hidden');
-    this.menuPause.classList.add('hidden');
-    if (this.menuSettings) this.menuSettings.classList.add('hidden');
-    this.menuResult.classList.add('hidden');
+    const prevScreen = this._currentScreen;
+    this._currentScreen = name;
+    this._screenSeq += 1;
+    const seq = this._screenSeq;
+
+    if (this._screenTimer) {
+      clearTimeout(this._screenTimer);
+      this._screenTimer = null;
+    }
+    if (this._overlayHideTimer) {
+      clearTimeout(this._overlayHideTimer);
+      this._overlayHideTimer = null;
+    }
+
+    const reduced = prefersReducedMotion();
+    const exitMs = reduced ? 40 : HUD_VFX_CFG.SCREEN_EXIT_MS;
+    const overlayMs = reduced ? 50 : HUD_VFX_CFG.OVERLAY_HIDE_MS;
 
     if (name === 'playing') {
-      this.menuOverlay.classList.add('hidden');
       this.hud.classList.remove('hidden');
+      this.hud.classList.add('is-hud-fading');
+      requestAnimationFrame(() => {
+        if (this._screenSeq === seq) this.hud.classList.remove('is-hud-fading');
+      });
+
+      if (!this.menuOverlay.classList.contains('hidden')) {
+        this.menuOverlay.classList.add('is-overlay-hidden');
+        this._overlayHideTimer = setTimeout(() => {
+          if (this._screenSeq !== seq) return;
+          this.menuOverlay.classList.add('hidden');
+          this.menuOverlay.classList.remove('is-overlay-hidden', 'is-loadout', 'is-result');
+          for (const sec of this._allSections()) {
+            sec.classList.add('hidden');
+            sec.classList.remove('is-exiting', 'is-entering');
+          }
+        }, overlayMs);
+      }
       return;
     }
 
-    this.menuOverlay.classList.remove('hidden');
-    if (name === 'home') {
-      this.hud.classList.add('hidden');
-      this.menuHome.classList.remove('hidden');
-    } else if (name === 'online') {
-      this.hud.classList.add('hidden');
-      this.menuOnline.classList.remove('hidden');
-    } else if (name === 'loadout') {
-      this.hud.classList.add('hidden');
-      if (this.menuLoadout) this.menuLoadout.classList.remove('hidden');
-    } else if (name === 'pause') {
-      this.hud.classList.remove('hidden');
-      this.menuPause.classList.remove('hidden');
-    } else if (name === 'settings') {
-      if (this.menuSettings) this.menuSettings.classList.remove('hidden');
+    // HUD 表示可否
+    const keepHudVisible = name === 'pause';
+    if (keepHudVisible) {
+      this.hud.classList.remove('hidden', 'is-hud-fading');
     } else if (name === 'result') {
-      this.hud.classList.remove('hidden');
-      this.menuResult.classList.remove('hidden');
+      // リザルト画面では3Dポーズを引き立てるため戦闘HUDは隠す
+      this.hud.classList.add('hidden');
+    } else {
+      this.hud.classList.add('hidden');
+    }
+
+    const prevEl = prevScreen !== 'playing' && prevScreen !== name ? this._getSectionEl(prevScreen) : null;
+    const nextEl = this._getSectionEl(name);
+    const wasOverlayHidden = this.menuOverlay.classList.contains('hidden') || this.menuOverlay.classList.contains('is-overlay-hidden');
+
+    const revealNext = () => {
+      if (this._screenSeq !== seq) return;
+      for (const sec of this._allSections()) {
+        if (sec !== nextEl) {
+          sec.classList.add('hidden');
+          sec.classList.remove('is-exiting', 'is-entering');
+        }
+      }
+      this.menuOverlay.classList.toggle('is-loadout', name === 'loadout');
+      this.menuOverlay.classList.toggle('is-result', name === 'result');
+      if (nextEl) {
+        nextEl.classList.remove('hidden');
+        this._applyStaggerEnter(nextEl);
+      }
+    };
+
+    if (wasOverlayHidden) {
+      // オーバーレイ自体が非表示から登場する場合
+      this.menuOverlay.classList.remove('hidden');
+      this.menuOverlay.classList.add('is-overlay-hidden');
+      revealNext();
+      requestAnimationFrame(() => {
+        if (this._screenSeq === seq) {
+          this.menuOverlay.classList.remove('is-overlay-hidden');
+        }
+      });
+    } else if (prevEl && !prevEl.classList.contains('hidden')) {
+      // 旧セクションをフェード＋縮小で退場させてから新セクションを stagger 出現
+      prevEl.classList.remove('is-entering');
+      prevEl.classList.add('is-exiting');
+      this._screenTimer = setTimeout(revealNext, exitMs);
+    } else {
+      revealNext();
     }
   }
 
@@ -289,20 +445,36 @@ export class HudManager {
     this.pipsEnemy.forEach((p) => { p.parentElement.classList.toggle('hidden', isTurf); });
   }
 
-  setTurfProgress(timeLeftSec, playerPct, enemyPct) {
+  setTurfProgress(timeLeftSec, playerPct, enemyPct, immediate = false) {
     if (this.turfTimerEl) {
       const t = Math.max(0, Math.ceil(timeLeftSec));
       const m = Math.floor(t / 60);
       const s = t % 60;
       this.turfTimerEl.textContent = `${m}:${String(s).padStart(2, '0')}`;
-      this.turfTimerEl.classList.toggle('urgent', t <= 10 && t > 0);
+      const isUrgent = t <= 10 && t > 0;
+      this.turfTimerEl.classList.toggle('urgent', isUrgent);
+      if (isUrgent && t !== this._turfLastUrgentSec) {
+        this._turfLastUrgentSec = t;
+        this._triggerClassOnce(this.turfTimerEl, 'tick-pop', 300);
+      } else if (!isUrgent) {
+        this._turfLastUrgentSec = -1;
+      }
     }
-    const pStr = `${playerPct.toFixed(1)}%`;
-    const eStr = `${enemyPct.toFixed(1)}%`;
-    if (this.turfFillPlayer) this.turfFillPlayer.style.width = `${playerPct}%`;
-    if (this.turfFillEnemy) this.turfFillEnemy.style.width = `${enemyPct}%`;
-    if (this.turfPctPlayer) this.turfPctPlayer.textContent = pStr;
-    if (this.turfPctEnemy) this.turfPctEnemy.textContent = eStr;
+
+    this._turfTargetPlayer = Math.max(0, Math.min(100, playerPct));
+    this._turfTargetEnemy = Math.max(0, Math.min(100, enemyPct));
+    if (immediate) {
+      this._turfDisplayPlayer = this._turfTargetPlayer;
+      this._turfDisplayEnemy = this._turfTargetEnemy;
+      this._renderTurfGauge();
+    }
+  }
+
+  _renderTurfGauge() {
+    if (this.turfFillPlayer) this.turfFillPlayer.style.width = `${this._turfDisplayPlayer.toFixed(2)}%`;
+    if (this.turfFillEnemy) this.turfFillEnemy.style.width = `${this._turfDisplayEnemy.toFixed(2)}%`;
+    if (this.turfPctPlayer) this.turfPctPlayer.textContent = `${this._turfDisplayPlayer.toFixed(1)}%`;
+    if (this.turfPctEnemy) this.turfPctEnemy.textContent = `${this._turfDisplayEnemy.toFixed(1)}%`;
   }
 
   setScores(playerScore, enemyScore) {
@@ -324,22 +496,23 @@ export class HudManager {
 
   setHp(hp) {
     const v = Math.max(0, Math.round(hp));
-    const pct = `${(v / PLAYER_CFG.MAX_HP) * 100}%`;
+    const pctNum = (v / PLAYER_CFG.MAX_HP) * 100;
+    const pct = `${pctNum}%`;
     this.hpValue.textContent = String(v);
     this.hpBarFill.style.width = pct;
     this.hpBarFill.classList.toggle('low', v <= HUD_VFX_CFG.LOW_HP_THRESHOLD);
 
+    this._hpTargetPct = pctNum;
     if (v < this._prevHp) {
       this._triggerClassOnce(this.hpCard, 'shake', 280);
-      if (this.hpBarGhost) {
-        if (this._ghostTimeout) clearTimeout(this._ghostTimeout);
-        this._ghostTimeout = setTimeout(() => {
-          this.hpBarGhost.style.width = pct;
-        }, 140);
-      }
-    } else if (this.hpBarGhost) {
-      if (this._ghostTimeout) clearTimeout(this._ghostTimeout);
-      this.hpBarGhost.style.width = pct;
+      // 格闘ゲーム式の白い遅延バー：少し溜めてから滑らかに追従
+      this._hpGhostDelayTimer = HUD_VFX_CFG.HP_GHOST_DELAY;
+      if (this._hpGhostPct < pctNum) this._hpGhostPct = pctNum;
+    } else {
+      // 回復・リスポーン時は即座に同期
+      this._hpGhostPct = pctNum;
+      this._hpGhostDelayTimer = 0;
+      if (this.hpBarGhost) this.hpBarGhost.style.width = pct;
     }
     this._prevHp = v;
   }
@@ -359,7 +532,12 @@ export class HudManager {
     return { active: isLow, intensity: this._lowHpIntensity };
   }
 
-  setGravity(upVec, cooldownRemaining, maxCooldown = PLAYER_CFG.GRAVITY_COOLDOWN) {
+  resetCooldownTrackers() {
+    this._wasCooling = false;
+    this._wasDodgeCooling = false;
+  }
+
+  setGravity(upVec, cooldownRemaining, maxCooldown = PLAYER_CFG.GRAVITY_COOLDOWN, allowReadyCue = true) {
     const info = getGravityLabel(upVec);
     this.gravityArrow.textContent = info.arrow;
     this.gravitySurface.textContent = info.name;
@@ -382,6 +560,10 @@ export class HudManager {
       this.gravityCdText.classList.remove('cooling');
       if (this._wasCooling) {
         this._triggerClassOnce(this.gravityCube, 'spin', 340);
+        if (allowReadyCue) {
+          this._triggerClassOnce(this.gravityCard, 'just-ready', 580);
+          sound.playCooldownReady('gravity');
+        }
       }
     } else {
       this.gravityCdText.textContent = `${cooldownRemaining.toFixed(1)}s`;
@@ -390,13 +572,18 @@ export class HudManager {
     this._wasCooling = isCooling;
   }
 
-  setDodge(cooldownRemaining, maxCooldown = 1.4) {
+  setDodge(cooldownRemaining, maxCooldown = 1.4, allowReadyCue = true) {
     if (!this.dodgeBarFill || !this.dodgeCdText) return;
     const readyRatio = Math.max(0, Math.min(1, 1 - cooldownRemaining / maxCooldown));
     this.dodgeBarFill.style.width = `${readyRatio * 100}%`;
     const cooling = cooldownRemaining > 0.03;
     this.dodgeCdText.textContent = cooling ? `${cooldownRemaining.toFixed(1)}s` : 'READY';
     this.dodgeCdText.classList.toggle('cooling', cooling);
+    if (!cooling && this._wasDodgeCooling && allowReadyCue) {
+      this._triggerClassOnce(this.dodgeMiniRow, 'just-ready', 500);
+      sound.playCooldownReady('dodge');
+    }
+    this._wasDodgeCooling = cooling;
   }
 
   setLoadout(weaponIds) {
@@ -700,11 +887,169 @@ export class HudManager {
     }
   }
 
-  showResult(won, playerScore, enemyScore, detailText) {
+  // ===== 右上キルフィード =====
+  pushKillFeed({
+    killerName = 'YOU',
+    killerColorCss = '#72e8b7',
+    victimName = 'NPC',
+    victimColorCss = '#ff9eb5',
+    weaponId = 'ar',
+    bounces = 1,
+    zone = 'body',
+  }) {
+    if (!this.killFeedEl) return;
+    const iconHref = WEAPON_ICON_MAP[weaponId] || '#toy-gun-ar';
+    const item = document.createElement('div');
+    item.className = 'kf-item';
+    const multiCls = bounces >= 2 ? ' is-multi' : '';
+    const hsHtml = zone === 'head' ? '<span class="kf-hs">HS</span>' : '';
+    const bounceHtml = bounces > 0 ? `<span class="kf-bounce${multiCls}">↺×${bounces}</span>` : '';
+    item.innerHTML = `
+      <span class="kf-name"><span class="kf-dot" style="background:${killerColorCss}"></span>${killerName}</span>
+      <span class="kf-gun-wrap"><svg class="kf-gun-svg" viewBox="0 0 124 64" aria-hidden="true"><use href="${iconHref}"></use></svg></span>
+      ${bounceHtml}${hsHtml}
+      <span class="kf-name"><span class="kf-dot" style="background:${victimColorCss}"></span>${victimName}</span>
+    `;
+    this.killFeedEl.appendChild(item);
+    this._killFeedItems.push({ el: item, life: HUD_VFX_CFG.KILL_FEED_LIFE, leaving: false });
+
+    while (this._killFeedItems.length > HUD_VFX_CFG.KILL_FEED_MAX) {
+      const old = this._killFeedItems.shift();
+      old.el.remove();
+    }
+  }
+
+  clearKillFeed() {
+    for (const entry of this._killFeedItems) {
+      entry.el.remove();
+    }
+    this._killFeedItems.length = 0;
+  }
+
+  // ===== 試合開始演出（VSカード / カウントダウン / GOフラッシュ） =====
+  showIntroVsCard({ stageName, ruleText, playerName, playerCol, enemyName, enemyCol }) {
+    if (!this.introOverlay || !this.introVsCard) return;
+    this.introOverlay.classList.remove('hidden');
+    if (this.introCountdown) this.introCountdown.classList.add('hidden');
+    if (this.introGoFlash) this.introGoFlash.classList.remove('is-flashing');
+
+    if (this.introStageName) this.introStageName.textContent = stageName || 'DREAM TOYLAND';
+    if (this.introRulePill) this.introRulePill.textContent = ruleText || 'RICOCHET BATTLE';
+    if (this.introPName) this.introPName.textContent = playerName || 'YOU';
+    if (this.introEName) this.introEName.textContent = enemyName || 'NPC';
+    if (this.introPColorName && playerCol) this.introPColorName.textContent = playerCol.name;
+    if (this.introEColorName && enemyCol) this.introEColorName.textContent = enemyCol.name;
+
+    if (this.introPCard && playerCol) {
+      this.introPCard.style.setProperty('--f-col', playerCol.css);
+      this.introPCard.style.setProperty('--f-dark', playerCol.darkCss);
+    }
+    if (this.introECard && enemyCol) {
+      this.introECard.style.setProperty('--f-col', enemyCol.css);
+      this.introECard.style.setProperty('--f-dark', enemyCol.darkCss);
+    }
+
+    this.introVsCard.classList.remove('hidden', 'is-exiting');
+    void this.introVsCard.offsetWidth;
+  }
+
+  hideIntroVsCard() {
+    if (!this.introVsCard || this.introVsCard.classList.contains('hidden')) return;
+    this.introVsCard.classList.add('is-exiting');
+    setTimeout(() => {
+      if (this.introVsCard && this.introVsCard.classList.contains('is-exiting')) {
+        this.introVsCard.classList.add('hidden');
+        this.introVsCard.classList.remove('is-exiting');
+      }
+    }, 260);
+  }
+
+  showIntroCountdown(label, isGo = false) {
+    if (!this.introOverlay || !this.introCountdown) return;
+    this.introOverlay.classList.remove('hidden');
+    this.introCountdown.classList.add('hidden');
+    this.introCountdown.classList.toggle('is-go', Boolean(isGo));
+    this.introCountdown.textContent = String(label);
+    void this.introCountdown.offsetWidth;
+    this.introCountdown.classList.remove('hidden');
+    if (isGo && this.introGoFlash) {
+      this.introGoFlash.classList.remove('is-flashing');
+      void this.introGoFlash.offsetWidth;
+      this.introGoFlash.classList.add('is-flashing');
+    }
+  }
+
+  hideIntroOverlay() {
+    if (this.introVsCard) {
+      this.introVsCard.classList.add('hidden');
+      this.introVsCard.classList.remove('is-exiting');
+    }
+    if (this.introCountdown) this.introCountdown.classList.add('hidden');
+    if (this.introGoFlash) this.introGoFlash.classList.remove('is-flashing');
+    if (this.introOverlay) this.introOverlay.classList.add('hidden');
+  }
+
+  _applyResultStatsDisplay(stats, progress = 1) {
+    const t = Math.max(0, Math.min(1, progress));
+    const ease = 1 - Math.pow(1 - t, 3);
+    if (this.statAccuracy) this.statAccuracy.textContent = `${Math.round((stats.accuracyPct || 0) * ease)}%`;
+    if (this.statAvgBounce) this.statAvgBounce.textContent = `${((stats.avgBounces || 0) * ease).toFixed(1)}回`;
+    if (this.statMaxBounce) this.statMaxBounce.textContent = `${Math.round((stats.maxBounceKill || 0) * ease)}反射`;
+    if (this.statHeadshots) this.statHeadshots.textContent = `${Math.round((stats.headshots || 0) * ease)}回`;
+    if (this.statTurfPct) this.statTurfPct.textContent = `${((stats.turfPct || 0) * ease).toFixed(1)}%`;
+    if (this.statZeroBlocks) this.statZeroBlocks.textContent = `${Math.round((stats.zeroBounceBlocks || 0) * ease)}回`;
+  }
+
+  showResult(won, playerScore, enemyScore, detailText, statsPayload = null) {
     this.resultBadge.textContent = won ? 'VICTORY!' : 'DEFEAT';
     this.resultBadge.classList.toggle('lose', !won);
     this.resultScore.textContent = `${playerScore} - ${enemyScore}`;
     this.resultDetail.textContent = detailText;
+
+    const stats = statsPayload || {
+      accuracyPct: 0,
+      avgBounces: 0,
+      maxBounceKill: 0,
+      headshots: 0,
+      turfPct: 0,
+      zeroBounceBlocks: 0,
+      bestShot: null,
+    };
+
+    // ベストショット表示
+    if (this.resultBestShot) {
+      const bs = stats.bestShot;
+      if (bs) {
+        this.resultBestShot.classList.remove('is-empty');
+        if (this.bestShotUse) {
+          this.bestShotUse.setAttribute('href', WEAPON_ICON_MAP[bs.weaponId] || '#toy-gun-ar');
+        }
+        const hsTag = bs.zone === 'head' ? ' ✦ HEADSHOT' : bs.zone === 'splash' ? ' ・ SPLASH' : '';
+        if (this.bestShotTitle) {
+          this.bestShotTitle.textContent = `${bs.bounces}x RICOCHET KILL${hsTag}`;
+        }
+        if (this.bestShotMeta) {
+          this.bestShotMeta.textContent = `${bs.weaponName || 'TOY GUN'} で ${bs.damage} DMG の一撃！`;
+        }
+      } else {
+        this.resultBestShot.classList.add('is-empty');
+        if (this.bestShotUse) this.bestShotUse.setAttribute('href', '#toy-gun-ar');
+        if (this.bestShotTitle) this.bestShotTitle.textContent = 'NO RICOCHET KILL YET';
+        if (this.bestShotMeta) this.bestShotMeta.textContent = '壁や積み木で跳ね返してベストショットを狙おう！';
+      }
+    }
+
+    // 統計カウントアップ開始（prefers-reduced-motion では即座に最終値）
+    this._resultTargetStats = stats;
+    if (prefersReducedMotion()) {
+      this._resultCountActive = false;
+      this._applyResultStatsDisplay(stats, 1);
+    } else {
+      this._resultCountActive = true;
+      this._resultCountElapsed = 0;
+      this._applyResultStatsDisplay(stats, 0);
+    }
+
     this.showScreen('result');
   }
 
@@ -748,6 +1093,58 @@ export class HudManager {
     if (this._gravFlashTimer > 0) {
       this._gravFlashTimer -= dt;
       if (this._gravFlashTimer <= 0 && this.gravityFlash) this.gravityFlash.style.opacity = '0';
+    }
+
+    // 白い遅延HPバーのフレームレート非依存追従（格闘ゲーム式）
+    if (this.hpBarGhost && this._hpGhostPct > this._hpTargetPct) {
+      if (this._hpGhostDelayTimer > 0) {
+        this._hpGhostDelayTimer = Math.max(0, this._hpGhostDelayTimer - dt);
+      } else {
+        const k = 1 - Math.exp(-HUD_VFX_CFG.HP_GHOST_SPEED * dt);
+        this._hpGhostPct = THREE.MathUtils.lerp(this._hpGhostPct, this._hpTargetPct, k);
+        if (Math.abs(this._hpGhostPct - this._hpTargetPct) < 0.15) {
+          this._hpGhostPct = this._hpTargetPct;
+        }
+        this.hpBarGhost.style.width = `${this._hpGhostPct.toFixed(2)}%`;
+      }
+    }
+
+    // ナワバリ塗り比率ゲージの滑らか推移
+    if (this.turfBarWrap && !this.turfBarWrap.classList.contains('hidden')) {
+      const diffP = Math.abs(this._turfDisplayPlayer - this._turfTargetPlayer);
+      const diffE = Math.abs(this._turfDisplayEnemy - this._turfTargetEnemy);
+      if (diffP > 0.02 || diffE > 0.02) {
+        const alpha = 1 - Math.exp(-HUD_VFX_CFG.TURF_LERP_SPEED * dt);
+        this._turfDisplayPlayer = THREE.MathUtils.lerp(this._turfDisplayPlayer, this._turfTargetPlayer, alpha);
+        this._turfDisplayEnemy = THREE.MathUtils.lerp(this._turfDisplayEnemy, this._turfTargetEnemy, alpha);
+        this._renderTurfGauge();
+      }
+    }
+
+    // キルフィード寿命更新＆退場フェード
+    if (this._killFeedItems.length > 0) {
+      for (let i = this._killFeedItems.length - 1; i >= 0; i--) {
+        const entry = this._killFeedItems[i];
+        entry.life -= dt;
+        if (entry.life <= 0.24 && !entry.leaving) {
+          entry.leaving = true;
+          entry.el.classList.add('is-leaving');
+        }
+        if (entry.life <= 0) {
+          entry.el.remove();
+          this._killFeedItems.splice(i, 1);
+        }
+      }
+    }
+
+    // リザルト統計カウントアップ更新
+    if (this._resultCountActive && this._resultTargetStats) {
+      this._resultCountElapsed += dt;
+      const p = Math.min(1, this._resultCountElapsed / HUD_VFX_CFG.RESULT_COUNTUP_DURATION);
+      this._applyResultStatsDisplay(this._resultTargetStats, p);
+      if (p >= 1) {
+        this._resultCountActive = false;
+      }
     }
 
     // キル時の一瞬の彩度アップ（ヒットストップ直後までピークを保持してから滑らかに減衰）

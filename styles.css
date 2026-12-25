@@ -43,6 +43,37 @@
   --font-display: 'Fredoka', 'Inter', sans-serif;
   --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
+
+  /* デザイントークン：余白・角丸・影・イージング・時間 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 26px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-2xl: 26px;
+  --radius-pill: 999px;
+
+  --shadow-sm: 0 4px 10px rgba(18, 26, 46, 0.14);
+  --shadow-md: 0 10px 24px rgba(18, 26, 46, 0.24);
+  --shadow-lg: 0 26px 60px rgba(12, 18, 36, 0.42);
+  --shadow-focus: 0 0 0 3px rgba(24, 220, 255, 0.72), 0 0 0 5px rgba(18, 26, 46, 0.28);
+
+  --ease-out-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --dur-fast: 110ms;
+  --dur-base: 220ms;
+  --dur-slow: 360ms;
+  --dur-stagger: 40ms;
+
+  --hud-scale: 1;
 }
 
 * {
@@ -1015,8 +1046,8 @@ kbd {
   bottom: 0;
   width: 100%;
   border-radius: 7px;
-  background: #ffe066;
-  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  background: linear-gradient(180deg, #ffffff 0%, #eaf3ff 100%);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
 }
 
 .hp-bar-fill {
@@ -1449,8 +1480,51 @@ kbd {
   justify-content: center;
   padding: 18px;
   background:
-    radial-gradient(circle at 50% 35%, rgba(255, 248, 230, 0.22) 0%, rgba(16, 26, 48, 0.58) 100%);
-  backdrop-filter: blur(6px);
+    radial-gradient(circle at 50% 35%, rgba(255, 248, 230, 0.16) 0%, rgba(16, 26, 48, 0.52) 100%);
+  backdrop-filter: blur(5px);
+  opacity: 1;
+  transition: opacity var(--dur-base) var(--ease-out-quint), backdrop-filter var(--dur-base) var(--ease-out-quint);
+}
+
+#menu-overlay.is-overlay-hidden {
+  opacity: 0;
+  pointer-events: none;
+  backdrop-filter: blur(0px);
+}
+
+#menu-overlay.is-overlay-hidden .menu-panel {
+  transform: scale(0.94) translateY(10px);
+  opacity: 0;
+}
+
+/* リザルト時は背景の3D勝敗ポーズ2体がよく見える下寄りショーケース配置 */
+#menu-overlay.is-result {
+  align-items: flex-end;
+  padding-bottom: 18px;
+  background:
+    linear-gradient(180deg, rgba(16, 26, 48, 0.04) 0%, rgba(16, 26, 48, 0.18) 44%, rgba(16, 26, 48, 0.58) 100%);
+  backdrop-filter: blur(1.5px);
+}
+
+#menu-overlay.is-result .pkg-top-bar,
+#menu-overlay.is-result .brand-header {
+  display: none;
+}
+
+#menu-overlay.is-result .menu-panel {
+  width: min(820px, 100%);
+  padding: 14px 22px 16px;
+}
+
+/* ロードアウト時は3Dプレビュー＋8種グリッドを余裕を持って収める */
+#menu-overlay.is-loadout .pkg-top-bar,
+#menu-overlay.is-loadout .brand-header {
+  display: none;
+}
+
+#menu-overlay.is-loadout .menu-panel {
+  width: min(860px, 100%);
+  padding: 16px 22px 18px;
 }
 
 .menu-panel {
@@ -1459,13 +1533,14 @@ kbd {
   max-height: calc(100vh - 24px);
   overflow-y: auto;
   padding: 14px 26px 18px;
-  border-radius: 26px;
+  border-radius: var(--radius-2xl);
   background: linear-gradient(180deg, var(--shell-top) 0%, var(--shell-mid) 65%, var(--shell-bot) 100%);
   border: 2px solid rgba(25, 32, 52, 0.22);
   box-shadow:
     inset 0 2.5px 0 #ffffff,
     inset 0 -6px 0 var(--shell-edge),
-    0 26px 60px rgba(12, 18, 36, 0.42);
+    var(--shadow-lg);
+  transition: transform var(--dur-slow) var(--ease-out-quint), opacity var(--dur-base) var(--ease-out-quint), width var(--dur-slow) var(--ease-out-quint);
 }
 
 /* パッケージ上部：シリーズタグ＆店頭フック穴 */
@@ -1744,7 +1819,7 @@ kbd {
   appearance: none;
   cursor: pointer;
   border: 1.5px solid rgba(25, 32, 52, 0.22);
-  border-radius: 15px;
+  border-radius: var(--radius-lg);
   padding: 12px 16px 15px;
   font-family: var(--font-display);
   font-size: 15px;
@@ -1755,24 +1830,36 @@ kbd {
     inset 0 2px 0 rgba(255, 255, 255, 0.65),
     inset 0 -4px 0 var(--d),
     0 6px 14px rgba(18, 26, 46, 0.16);
-  transition: transform 0.09s ease, filter 0.12s ease, box-shadow 0.09s ease;
+  transition:
+    transform var(--dur-fast) var(--ease-out-back),
+    filter var(--dur-fast) ease,
+    box-shadow var(--dur-fast) var(--ease-out-quint);
 }
 
-.btn:hover {
-  filter: brightness(1.04);
-  transform: translateY(-2px);
+.btn:hover:not(:disabled) {
+  filter: brightness(1.045);
+  transform: translateY(-2.5px);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.7),
-    inset 0 -4px 0 var(--d),
-    0 10px 20px rgba(18, 26, 46, 0.22);
+    inset 0 2px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -4.5px 0 var(--d),
+    0 12px 22px rgba(18, 26, 46, 0.24);
 }
 
-.btn:active {
-  transform: translateY(2px);
+.btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.992);
   box-shadow:
     inset 0 2px 0 rgba(255, 255, 255, 0.4),
     inset 0 -1.5px 0 var(--d),
     0 2px 6px rgba(18, 26, 46, 0.16);
+}
+
+.btn:focus-visible,
+.btn-mini:focus-visible,
+.lo-card:focus-visible,
+.lo-slot-pill:focus-visible,
+.toy-slider:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
 }
 
 .btn.primary    { --c: var(--blue-hi);   --c2: var(--blue);   --d: var(--blue-dark);   --t: #ffffff; }
@@ -2777,4 +2864,844 @@ kbd {
     flex-direction: column;
     align-items: stretch;
   }
+}
+
+/* =========================================================
+   P4. UI / HUD / 画面遷移 モーションデザイン＆新規コンポーネント
+   ========================================================= */
+
+/* ---------- 1. タイトルロゴの優雅な浮遊 ---------- */
+.brand-title {
+  animation: title-float 4.6s ease-in-out infinite;
+}
+
+.title-blocks i {
+  animation: block-bob 3.6s ease-in-out infinite;
+}
+.title-blocks i:nth-child(1) { --base-rot: -4deg;  --base-y: 0px;  animation-delay: 0.00s; }
+.title-blocks i:nth-child(2) { --base-rot: 3deg;   --base-y: -2px; animation-delay: 0.14s; }
+.title-blocks i:nth-child(3) { --base-rot: -2deg;  --base-y: 0px;  animation-delay: 0.28s; }
+.title-blocks i:nth-child(4) { --base-rot: 3.5deg; --base-y: -2px; animation-delay: 0.42s; }
+.title-blocks i:nth-child(5) { --base-rot: -3deg;  --base-y: 0px;  animation-delay: 0.56s; }
+.title-blocks i:nth-child(6) { --base-rot: 4deg;   --base-y: -2px; animation-delay: 0.70s; }
+
+.title-blocks i:hover {
+  animation-play-state: paused;
+  transform: translateY(-7px) scale(1.08) rotate(0deg);
+}
+
+@keyframes title-float {
+  0%, 100% { transform: translateY(0px); }
+  50%      { transform: translateY(-4px); }
+}
+
+@keyframes block-bob {
+  0%, 100% { transform: rotate(var(--base-rot, 0deg)) translateY(var(--base-y, 0px)); }
+  50%      { transform: rotate(var(--base-rot, 0deg)) translateY(calc(var(--base-y, 0px) - 3px)); }
+}
+
+/* ---------- 2. 画面遷移（旧画面フェード＋縮小 / 新画面 40ms stagger出現） ---------- */
+.menu-section {
+  transform-origin: center top;
+  transition: opacity 165ms var(--ease-out-quint), transform 165ms var(--ease-out-quint);
+}
+
+.menu-section.is-exiting {
+  opacity: 0;
+  transform: scale(0.955) translateY(-4px);
+  pointer-events: none;
+}
+
+.menu-section.is-entering > * {
+  opacity: 0;
+  animation: stagger-enter var(--dur-slow) var(--ease-out-quint) forwards;
+  animation-delay: calc(var(--stagger-i, 0) * var(--dur-stagger));
+}
+
+@keyframes stagger-enter {
+  0%   { opacity: 0; transform: translateY(12px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+#hud {
+  transition: opacity var(--dur-base) var(--ease-out-quint);
+}
+#hud.is-hud-fading {
+  opacity: 0;
+}
+
+/* ---------- 3. HUDスケール設定（中央投影座標を崩さず四隅＆トップだけ拡大縮小） ---------- */
+#top-hud-stack {
+  transform: translateX(-50%) scale(var(--hud-scale));
+  transform-origin: top center;
+}
+
+#hud-bottom-left {
+  transform: scale(var(--hud-scale));
+  transform-origin: bottom left;
+}
+
+#hud-bottom-right {
+  transform: scale(var(--hud-scale));
+  transform-origin: bottom right;
+}
+
+/* ---------- 4. HUD クールダウン完了フラッシュ＆タイマー脈動 ---------- */
+.gravity-card.just-ready {
+  animation: ready-card-flash 0.56s var(--ease-out-back);
+}
+
+.gravity-card.just-ready .cd-ring-fill {
+  filter: drop-shadow(0 0 8px var(--cyan));
+}
+
+.dodge-mini-row.just-ready .dodge-mini-fill {
+  filter: brightness(1.45) drop-shadow(0 0 7px #72e8b7);
+  animation: ready-bar-glow 0.48s var(--ease-out-quint);
+}
+
+.dodge-mini-row.just-ready .dodge-mini-state {
+  animation: ready-text-pop 0.42s var(--ease-out-back);
+}
+
+@keyframes ready-card-flash {
+  0%   { transform: scale(1); box-shadow: inset 0 2px 0 #fff, inset 0 -4px 0 var(--shell-edge), 0 10px 24px rgba(18, 26, 46, 0.24); }
+  38%  { transform: scale(1.045); box-shadow: inset 0 2px 0 #fff, inset 0 -4px 0 var(--shell-edge), 0 0 0 3px rgba(24, 220, 255, 0.78), 0 0 24px rgba(24, 220, 255, 0.52); }
+  100% { transform: scale(1); box-shadow: inset 0 2px 0 #fff, inset 0 -4px 0 var(--shell-edge), 0 10px 24px rgba(18, 26, 46, 0.24); }
+}
+
+@keyframes ready-bar-glow {
+  0%   { transform: scaleY(1); }
+  40%  { transform: scaleY(1.55); }
+  100% { transform: scaleY(1); }
+}
+
+@keyframes ready-text-pop {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.26); color: #059669; }
+  100% { transform: scale(1); }
+}
+
+.turf-timer.tick-pop {
+  animation: turf-tick-pop 0.28s var(--ease-out-back);
+}
+
+@keyframes turf-tick-pop {
+  0%   { transform: scale(1.32); color: #e11d48; }
+  100% { transform: scale(1); }
+}
+
+/* ナワバリゲージはJSの指数補間で滑らかに動くためCSS transitionを外して遅延競合を防止 */
+.turf-fill-player,
+.turf-fill-enemy {
+  transition: none;
+}
+
+/* ---------- 5. 右上キルフィード（反射回数・武器アイコン付き） ---------- */
+#kill-feed {
+  position: absolute;
+  top: 18px;
+  right: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  pointer-events: none;
+  z-index: 27;
+  transform: scale(var(--hud-scale));
+  transform-origin: top right;
+}
+
+.kf-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px 6px 10px;
+  border-radius: var(--radius-md);
+  background: rgba(24, 31, 49, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 18px rgba(12, 18, 36, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 700;
+  animation: kf-slide-in 0.26s var(--ease-out-back) forwards;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.kf-item.is-leaving {
+  opacity: 0;
+  transform: translateX(18px) scale(0.92);
+}
+
+@keyframes kf-slide-in {
+  0%   { opacity: 0; transform: translateX(26px) scale(0.9); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+.kf-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.kf-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.8);
+  flex-shrink: 0;
+}
+
+.kf-gun-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  padding: 1px 3px;
+}
+
+.kf-gun-svg {
+  width: 30px;
+  height: 16px;
+}
+
+.kf-bounce {
+  padding: 1.5px 6px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(54, 232, 255, 0.22);
+  color: #7eeeff;
+  border: 1px solid rgba(54, 232, 255, 0.55);
+}
+
+.kf-bounce.is-multi {
+  background: linear-gradient(180deg, #36e8ff, #0284c7);
+  color: #062133;
+  border-color: #a5f3fc;
+}
+
+.kf-hs {
+  padding: 1.5px 5px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  background: linear-gradient(180deg, #ffe066, #f59e0b);
+  color: #361d00;
+}
+
+/* ---------- 6. ロードアウト画面：3D回転プレビュー＆性能バー＆トレイはめ込み ---------- */
+.loadout-showcase {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.95fr) minmax(0, 1.25fr);
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(242, 235, 222, 0.88) 100%);
+  border: 1.5px solid rgba(30, 36, 54, 0.15);
+  box-shadow: inset 0 2px 0 #ffffff, 0 6px 14px rgba(18, 26, 46, 0.09);
+}
+
+.lo-preview-stage {
+  position: relative;
+  height: 146px;
+  border-radius: var(--radius-md);
+  background: radial-gradient(circle at 50% 42%, #ffffff 0%, #e4f3ff 62%, #c7e0f7 100%);
+  border: 2px solid rgba(255, 255, 255, 0.94);
+  box-shadow: inset 0 3px 10px rgba(18, 35, 68, 0.18), 0 2px 0 rgba(30, 36, 54, 0.08);
+  overflow: hidden;
+  cursor: grab;
+}
+
+.lo-preview-stage:active {
+  cursor: grabbing;
+}
+
+.lo-preview-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.lo-preview-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 7px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(24, 31, 49, 0.76);
+  color: #dbeafe;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
+.lo-spec-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lo-spec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lo-spec-name {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.lo-spec-ability {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, #fff5b8, var(--yellow));
+  border: 1px solid rgba(120, 75, 0, 0.3);
+  color: #4a2e00;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.lo-spec-desc {
+  margin: 0 0 2px;
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.lo-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lo-stat-row {
+  display: grid;
+  grid-template-columns: 58px 1fr 72px;
+  align-items: center;
+  gap: 8px;
+}
+
+.lo-stat-label {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.lo-stat-track {
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(30, 36, 54, 0.14);
+  box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.2);
+  overflow: hidden;
+}
+
+.lo-stat-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: var(--radius-pill);
+  transition: width 0.34s var(--ease-out-quint);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+}
+
+.lo-stat-fill.is-damage   { background: linear-gradient(90deg, #ff758c, #f43f5e); }
+.lo-stat-fill.is-firerate { background: linear-gradient(90deg, #ffe066, #ff8c1a); }
+.lo-stat-fill.is-bounces  { background: linear-gradient(90deg, #5ce1ff, #2575fc); }
+.lo-stat-fill.is-mobility { background: linear-gradient(90deg, #6ef2a8, #18c964); }
+
+.lo-stat-val {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ロードアウト：トレイへの「カチッ」はめ込み演出 */
+.lo-slot-pill.just-snapped {
+  animation: tray-snap 0.34s var(--ease-out-back);
+  border-color: var(--blue);
+}
+
+@keyframes tray-snap {
+  0%   { transform: translateY(-10px) scale(0.84); opacity: 0.55; }
+  62%  { transform: translateY(2px) scale(1.06); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.loadout-tray-wrap.just-complete {
+  animation: tray-complete-flash 0.55s var(--ease-out-quint);
+}
+
+@keyframes tray-complete-flash {
+  0%   { box-shadow: 0 0 0 0 rgba(24, 201, 100, 0); }
+  35%  { box-shadow: 0 0 0 3px rgba(24, 201, 100, 0.72), 0 0 22px rgba(24, 201, 100, 0.35); border-color: var(--green); }
+  100% { box-shadow: 0 0 0 0 rgba(24, 201, 100, 0); }
+}
+
+.lo-card.is-focused {
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.65),
+    0 0 0 2.5px rgba(24, 220, 255, 0.8),
+    0 6px 14px rgba(18, 26, 46, 0.18);
+}
+
+/* ---------- 7. 試合開始演出（VSカード → カメラ寄せ → 3・2・1・GO!） ---------- */
+#intro-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 34;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#intro-go-flash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.92) 0%, rgba(255, 248, 210, 0.45) 55%, rgba(255, 255, 255, 0) 100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+#intro-go-flash.is-flashing {
+  animation: intro-go-flash 0.48s var(--ease-out-quint) forwards;
+}
+
+@keyframes intro-go-flash {
+  0%   { opacity: 0.92; }
+  100% { opacity: 0; }
+}
+
+#intro-vs-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: min(680px, 92vw);
+  padding: 20px 26px 24px;
+  border-radius: var(--radius-2xl);
+  background: linear-gradient(180deg, rgba(253, 251, 246, 0.96) 0%, rgba(238, 229, 212, 0.96) 100%);
+  border: 2.5px solid rgba(30, 36, 54, 0.24);
+  box-shadow:
+    inset 0 2.5px 0 #ffffff,
+    inset 0 -6px 0 var(--shell-edge),
+    0 24px 60px rgba(12, 18, 36, 0.44);
+  animation: vs-card-in 0.36s var(--ease-out-back) forwards;
+}
+
+#intro-vs-card.is-exiting {
+  animation: vs-card-out 0.26s var(--ease-out-quint) forwards;
+}
+
+@keyframes vs-card-in {
+  0%   { opacity: 0; transform: scale(0.84) translateY(16px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes vs-card-out {
+  0%   { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.08); }
+}
+
+.intro-stage-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.intro-stage-name {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--ink);
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.85);
+}
+
+.intro-rule-pill {
+  padding: 3px 13px 4px;
+  border-radius: var(--radius-pill);
+  background: var(--tray-dark);
+  color: var(--yellow-hi);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.intro-vs-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 14px;
+}
+
+.intro-fighter-card {
+  --f-col: #72e8b7;
+  --f-dark: #38b583;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 14px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--f-col) 55%, #ffffff) 0%, var(--f-col) 80%);
+  border: 2px solid rgba(30, 36, 54, 0.22);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.78), inset 0 -4px 0 var(--f-dark), 0 10px 20px rgba(18, 26, 46, 0.18);
+}
+
+.intro-fighter-card.is-left {
+  animation: fighter-left-in 0.42s var(--ease-out-back) both;
+}
+
+.intro-fighter-card.is-right {
+  justify-content: flex-end;
+  animation: fighter-right-in 0.42s var(--ease-out-back) both;
+}
+
+@keyframes fighter-left-in {
+  0%   { opacity: 0; transform: translateX(-34px) rotate(-2deg); }
+  100% { opacity: 1; transform: translateX(0) rotate(0deg); }
+}
+
+@keyframes fighter-right-in {
+  0%   { opacity: 0; transform: translateX(34px) rotate(2deg); }
+  100% { opacity: 1; transform: translateX(0) rotate(0deg); }
+}
+
+.intro-swatch {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #ffffff 0%, var(--f-col) 52%, var(--f-dark) 100%);
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(18, 26, 46, 0.25);
+  flex-shrink: 0;
+}
+
+.intro-fighter-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.intro-fighter-meta.is-right {
+  align-items: flex-end;
+}
+
+.intro-fighter-name {
+  font-size: 20px;
+  font-weight: 700;
+  color: #1a2234;
+  line-height: 1.05;
+}
+
+.intro-color-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(26, 34, 52, 0.76);
+}
+
+.intro-vs-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--orange-hi), var(--orange));
+  color: #ffffff;
+  font-size: 22px;
+  font-weight: 700;
+  border: 3px solid #fff7d6;
+  box-shadow: inset 0 -3px 0 var(--orange-dark), 0 8px 18px rgba(18, 26, 46, 0.3);
+  text-shadow: 0 2px 0 rgba(120, 36, 0, 0.45);
+  animation: vs-pop 0.44s var(--ease-out-back) 0.1s both;
+}
+
+@keyframes vs-pop {
+  0%   { opacity: 0; transform: scale(0.35) rotate(-18deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+#intro-countdown {
+  font-family: var(--font-display);
+  font-size: clamp(76px, 12vw, 134px);
+  font-weight: 700;
+  line-height: 1;
+  color: #ffffff;
+  letter-spacing: 0.04em;
+  -webkit-text-stroke: 3px rgba(24, 31, 49, 0.85);
+  text-shadow:
+    0 6px 0 rgba(24, 31, 49, 0.82),
+    0 14px 36px rgba(12, 18, 36, 0.45);
+  animation: countdown-pop 0.56s var(--ease-out-back) forwards;
+}
+
+#intro-countdown.is-go {
+  color: #ffe066;
+  -webkit-text-stroke: 3px #7a3e00;
+  text-shadow:
+    0 6px 0 #b85c00,
+    0 0 36px rgba(255, 224, 102, 0.9),
+    0 14px 36px rgba(12, 18, 36, 0.45);
+  animation: countdown-go 0.68s var(--ease-out-back) forwards;
+}
+
+@keyframes countdown-pop {
+  0%   { opacity: 0; transform: scale(2.05) rotate(-6deg); }
+  32%  { opacity: 1; transform: scale(0.95) rotate(1deg); }
+  58%  { opacity: 1; transform: scale(1.02) rotate(0deg); }
+  100% { opacity: 0.92; transform: scale(0.96); }
+}
+
+@keyframes countdown-go {
+  0%   { opacity: 0; transform: scale(0.45) rotate(-8deg); }
+  38%  { opacity: 1; transform: scale(1.18) rotate(2deg); }
+  75%  { opacity: 1; transform: scale(1.02) rotate(0deg); }
+  100% { opacity: 0; transform: scale(1.32); }
+}
+
+/* ---------- 8. リザルト画面：統計6項目＆ベストショット ---------- */
+.result-card-inner {
+  align-items: stretch;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.result-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.result-score-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex: 1;
+  min-width: 180px;
+}
+
+.result-score-col .small-note {
+  text-align: right;
+}
+
+.result-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.result-stat-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 6px 9px;
+  border-radius: var(--radius-md);
+  background: #ffffff;
+  border: 1.5px solid rgba(30, 36, 54, 0.13);
+  box-shadow: inset 0 -3px 0 #e6decb;
+}
+
+.rs-label {
+  font-family: var(--font-body);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.rs-val {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.result-best-shot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, rgba(30, 37, 56, 0.94) 0%, rgba(42, 51, 77, 0.94) 100%);
+  border: 1.5px solid rgba(255, 224, 102, 0.48);
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(18, 26, 46, 0.22);
+}
+
+.result-best-shot.is-empty {
+  opacity: 0.78;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.best-shot-tag {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, #ffe066, #f59e0b);
+  color: #3b2000;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.best-shot-gun-wrap {
+  width: 60px;
+  height: 32px;
+  border-radius: 9px;
+  background: radial-gradient(circle at 50% 35%, #ffffff 0%, #dceeff 80%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.best-shot-svg {
+  width: 52px;
+  height: 28px;
+}
+
+.best-shot-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.best-shot-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff6c2;
+  letter-spacing: 0.03em;
+}
+
+.best-shot-meta {
+  font-family: var(--font-body);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.result-actions-row {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 10px;
+}
+
+/* ---------- 9. レスポンシブ補強（1280×720〜2560×1440 ＆ 狭幅対応） ---------- */
+@media (max-width: 780px) {
+  .loadout-showcase {
+    grid-template-columns: 1fr;
+  }
+  .lo-preview-stage {
+    height: 122px;
+  }
+  .result-stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .intro-vs-row {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .intro-fighter-card {
+    width: 100%;
+  }
+}
+
+@media (max-width: 660px) {
+  .result-hero-row {
+    justify-content: center;
+    text-align: center;
+  }
+  .result-score-col {
+    align-items: center;
+  }
+  .result-score-col .small-note {
+    text-align: center;
+  }
+  .result-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .result-actions-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- 10. アクセシビリティ：prefers-reduced-motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .brand-title,
+  .title-blocks i,
+  .turf-timer.urgent,
+  .hp-bar-fill.low,
+  .btn-bind.listening,
+  .gravity-card.just-ready,
+  .dodge-mini-row.just-ready .dodge-mini-fill,
+  .dodge-mini-row.just-ready .dodge-mini-state,
+  .lo-slot-pill.just-snapped,
+  .loadout-tray-wrap.just-complete {
+    animation: none !important;
+  }
+
+  .menu-section.is-entering > * {
+    animation: stagger-enter-reduced 140ms ease-out forwards;
+    animation-delay: 0ms;
+  }
+
+  .intro-fighter-card.is-left,
+  .intro-fighter-card.is-right,
+  .intro-vs-badge,
+  #intro-vs-card,
+  #intro-countdown,
+  .kf-item {
+    animation-duration: 0.14s !important;
+  }
+
+  .btn,
+  .lo-card,
+  .w-slot,
+  .menu-panel,
+  #menu-overlay {
+    transition-duration: 0.08s !important;
+  }
+}
+
+@keyframes stagger-enter-reduced {
+  0%   { opacity: 0; }
+  100% { opacity: 1; }
 }

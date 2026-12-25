@@ -9,7 +9,8 @@ import { PeerNetwork, normalizeRoomCode } from './network.js';
 import { HudManager } from './hud.js';
 import { sound } from './audio.js';
 import { keybinds, KEYBIND_META } from './keybinds.js';
-import { HitStop, JUICE_CFG } from './juice.js';
+import { HitStop, JUICE_CFG, prefersReducedMotion } from './juice.js';
+import { WeaponPreviewStage, computeWeaponStatBars } from './ui_preview.js';
 import {
   PLAYER_CFG,
   TURF_CFG,
@@ -23,6 +24,40 @@ import {
   pickDistinctPastelPair,
   getPastelById,
 } from './constants.js';
+
+export const MATCH_INTRO_CFG = {
+  VS_DURATION: 1.2,            // VSカード表示時間（秒）
+  CAMERA_ZOOM_DURATION: 0.72,  // 俯瞰→自視点カメラ寄せ時間（秒）
+  COUNT_STEP_DURATION: 0.60,   // 3・2・1 各カウント時間（秒）
+  GO_DISPLAY_DURATION: 0.64,   // GO! 表示時間（秒・表示と同時に操作解禁）
+
+  PRACTICE_VS_DURATION: 0.88,
+  PRACTICE_ZOOM_DURATION: 0.48,
+  PRACTICE_COUNT_STEP: 0.44,
+};
+
+const STAGE_SHOWCASE_CFG = {
+  dreamland: {
+    titlePPos: [-4.8, 2.21, 0],
+    titlePYaw: Math.PI * 0.5,
+    titleEPos: [4.8, 2.21, 0],
+    titleEYaw: -Math.PI * 0.5,
+    resultPPos: [-1.55, 2.21, 5.05],
+    resultEPos: [1.55, 2.21, 5.05],
+    resultLook: [0, 3.25, 5.05],
+    resultCamBase: [0, 3.62, 9.7],
+  },
+  toybox: {
+    titlePPos: [-2.2, 0.03, 5.5],
+    titlePYaw: Math.PI * 0.44,
+    titleEPos: [2.2, 0.03, 5.5],
+    titleEYaw: -Math.PI * 0.44,
+    resultPPos: [-1.45, 0.03, 5.5],
+    resultEPos: [1.45, 0.03, 5.5],
+    resultLook: [0, 1.15, 5.5],
+    resultCamBase: [0, 1.62, 9.85],
+  },
+};
 
 // ===== レンダラー＆シーン初期化 =====
 const container = document.getElementById('game-container');
@@ -56,6 +91,18 @@ const _tmpHitDir = new THREE.Vector3();
 const _tmpInDir = new THREE.Vector3();
 const _tmpEnemyCenter = new THREE.Vector3();
 const _tmpPlayerCenter = new THREE.Vector3();
+const _introStartPos = new THREE.Vector3();
+const _introEndPos = new THREE.Vector3();
+const _introStartQuat = new THREE.Quaternion();
+const _introEndQuat = new THREE.Quaternion();
+const _introLookTarget = new THREE.Vector3();
+const _introBackDir = new THREE.Vector3();
+const _introLookMat = new THREE.Matrix4();
+const _resultLookTarget = new THREE.Vector3();
+const _showcaseUp = new THREE.Vector3(0, 1, 0);
+
+// ロードアウト 3D 武器回転プレビュー
+const weaponPreview = new WeaponPreviewStage(document.getElementById('loadout-preview-canvas'));
 
 // プレイヤー自身の厳密ヒットボックス用フィギュア（レイヤー1に配置し一人称カメラには非表示）
 const playerFigure = new ActionFigure('player', PASTEL_PALETTE[0].hex);
@@ -89,7 +136,264 @@ const state = {
   practiceEnemyHp: PLAYER_CFG.MAX_HP,
   netSendAccum: 0,
   turfSyncAccum: 0,
+  resultTime: 0,
+  resultShowcaseActive: false,
 };
+
+// ===== 試合開始演出（VSカード → 自視点カメラ寄せ → 3・2・1・GO!） =====
+const matchIntro = {
+  active: false,
+  phase: 'idle', // 'idle' | 'vs' | 'zoom' | 'count' | 'go'
+  timer: 0,
+  vsDur: MATCH_INTRO_CFG.VS_DURATION,
+  zoomDur: MATCH_INTRO_CFG.CAMERA_ZOOM_DURATION,
+  stepDur: MATCH_INTRO_CFG.COUNT_STEP_DURATION,
+  countNum: 3,
+  enemyName: 'NPC',
+};
+
+// ===== 試合統計＆ベストショット =====
+const matchStats = {
+  shotsFired: 0,
+  validHits: 0,
+  totalHitBounces: 0,
+  maxBounceKill: 0,
+  headshots: 0,
+  zeroBounceBlocks: 0,
+  bestShot: null, // { bounces, zone, weaponId, weaponName, damage }
+};
+
+function resetMatchStats() {
+  matchStats.shotsFired = 0;
+  matchStats.validHits = 0;
+  matchStats.totalHitBounces = 0;
+  matchStats.maxBounceKill = 0;
+  matchStats.headshots = 0;
+  matchStats.zeroBounceBlocks = 0;
+  matchStats.bestShot = null;
+}
+
+function recordKillBestShot({ bounces, zone, weaponId, weaponName, damage }) {
+  if (bounces > matchStats.maxBounceKill) {
+    matchStats.maxBounceKill = bounces;
+  }
+  const cur = matchStats.bestShot;
+  const better =
+    !cur ||
+    bounces > cur.bounces ||
+    (bounces === cur.bounces && zone === 'head' && cur.zone !== 'head') ||
+    (bounces === cur.bounces && zone === cur.zone && damage > cur.damage);
+  if (better) {
+    matchStats.bestShot = {
+      bounces,
+      zone,
+      weaponId: weaponId || player.getWeapon().id,
+      weaponName: weaponName || player.getWeapon().name,
+      damage: Math.round(damage || 0),
+    };
+  }
+}
+
+function buildResultStatsPayload() {
+  const turf = arenaPaint.getTurfStats();
+  const accuracyPct = matchStats.shotsFired > 0
+    ? Math.min(100, (matchStats.validHits / matchStats.shotsFired) * 100)
+    : 0;
+  const avgBounces = matchStats.validHits > 0
+    ? matchStats.totalHitBounces / matchStats.validHits
+    : 0;
+  return {
+    accuracyPct,
+    avgBounces,
+    maxBounceKill: matchStats.maxBounceKill,
+    headshots: matchStats.headshots,
+    turfPct: turf.playerPct || 0,
+    zeroBounceBlocks: matchStats.zeroBounceBlocks,
+    bestShot: matchStats.bestShot ? { ...matchStats.bestShot } : null,
+  };
+}
+
+function getShowcaseCfg() {
+  return STAGE_SHOWCASE_CFG[arena.stageId] || STAGE_SHOWCASE_CFG.dreamland;
+}
+
+/**
+ * タイトル画面用：アリーナ中央に2体のパステル人形を並べて待機アニメを再生する
+ */
+function stageTitleDiorama() {
+  const cfg = getShowcaseCfg();
+  state.resultShowcaseActive = false;
+  playerFigure.setLayer(0);
+  playerFigure.setVisible(true);
+  playerFigure.clearPaint();
+  playerFigure.playPose(null);
+  playerFigure.root.position.set(cfg.titlePPos[0], cfg.titlePPos[1], cfg.titlePPos[2]);
+  playerFigure.root.quaternion.setFromAxisAngle(_showcaseUp, cfg.titlePYaw);
+  const firstGun = typeof loadoutState !== 'undefined' && loadoutState.selected[0] ? loadoutState.selected[0] : 'ar';
+  playerFigure.setWeapon(firstGun);
+
+  enemyFigure.setVisible(true);
+  enemyFigure.clearPaint();
+  enemyFigure.playPose(null);
+  enemyFigure.root.position.set(cfg.titleEPos[0], cfg.titleEPos[1], cfg.titleEPos[2]);
+  enemyFigure.root.quaternion.setFromAxisAngle(_showcaseUp, cfg.titleEYaw);
+  enemyFigure.setWeapon('disc');
+}
+
+/**
+ * リザルト画面用：勝者 victory・敗者 defeat ポーズで2体をステージ正面に配置
+ */
+function stageResultDiorama(playerWon) {
+  const cfg = getShowcaseCfg();
+  state.resultTime = 0;
+  state.resultShowcaseActive = true;
+
+  playerFigure.setLayer(0);
+  playerFigure.setVisible(true);
+  playerFigure.root.position.set(cfg.resultPPos[0], cfg.resultPPos[1], cfg.resultPPos[2]);
+  playerFigure.root.quaternion.setFromAxisAngle(_showcaseUp, 0.2);
+  playerFigure.playPose(playerWon ? 'victory' : 'defeat');
+
+  enemyFigure.setVisible(true);
+  enemyFigure.root.position.set(cfg.resultEPos[0], cfg.resultEPos[1], cfg.resultEPos[2]);
+  enemyFigure.root.quaternion.setFromAxisAngle(_showcaseUp, -0.2);
+  enemyFigure.playPose(playerWon ? 'defeat' : 'victory');
+
+  player.vmRoot.visible = false;
+  if (player.bounceGuideLine) player.bounceGuideLine.visible = false;
+  if (player.bounceGuideRing) player.bounceGuideRing.visible = false;
+}
+
+function cancelMatchIntro() {
+  matchIntro.active = false;
+  matchIntro.phase = 'idle';
+  matchIntro.timer = 0;
+  hud.hideIntroOverlay();
+}
+
+function beginMatchIntro({ enemyName = 'NPC', isPractice = false }) {
+  cancelMatchIntro();
+  state.resultShowcaseActive = false;
+  const reduced = prefersReducedMotion();
+  const timeMult = reduced ? 0.65 : 1.0;
+
+  matchIntro.active = true;
+  matchIntro.phase = 'vs';
+  matchIntro.timer = 0;
+  matchIntro.vsDur = (isPractice ? MATCH_INTRO_CFG.PRACTICE_VS_DURATION : MATCH_INTRO_CFG.VS_DURATION) * timeMult;
+  matchIntro.zoomDur = (isPractice ? MATCH_INTRO_CFG.PRACTICE_ZOOM_DURATION : MATCH_INTRO_CFG.CAMERA_ZOOM_DURATION) * timeMult;
+  matchIntro.stepDur = (isPractice ? MATCH_INTRO_CFG.PRACTICE_COUNT_STEP : MATCH_INTRO_CFG.COUNT_STEP_DURATION) * timeMult;
+  matchIntro.countNum = 3;
+  matchIntro.enemyName = enemyName;
+
+  // カウントダウン中は移動・射撃不可（GO! の瞬間に解禁）
+  player.enabled = false;
+  player.setScoping(false);
+  player.vmRoot.visible = false;
+  if (player.bounceGuideLine) player.bounceGuideLine.visible = false;
+  if (player.bounceGuideRing) player.bounceGuideRing.visible = false;
+
+  // ゴールとなる自視点のカメラ位置＆姿勢を取得
+  player.syncCamera(1.0, 0);
+  _introEndPos.copy(camera.position);
+  _introEndQuat.copy(camera.quaternion);
+
+  // 俯瞰スタート位置（プレイヤーの背後上空からアリーナ方向を見下ろす）
+  _introBackDir.set(0, 0, 1).applyQuaternion(_introEndQuat).normalize();
+  const backDist = arena.stageId === 'dreamland' ? 11.5 : 7.8;
+  const liftY = arena.stageId === 'dreamland' ? 6.8 : 4.6;
+  const halfW = arena.stageCfg.width * 0.5 - 2.4;
+  const halfD = arena.stageCfg.depth * 0.5 - 2.4;
+  _introStartPos.copy(_introEndPos)
+    .addScaledVector(_introBackDir, backDist)
+    .addScaledVector(_showcaseUp, liftY);
+  _introStartPos.x = THREE.MathUtils.clamp(_introStartPos.x, -halfW, halfW);
+  _introStartPos.z = THREE.MathUtils.clamp(_introStartPos.z, -halfD, halfD);
+  _introStartPos.y = Math.min(arena.stageCfg.height - 2.2, _introStartPos.y);
+
+  _introLookTarget.copy(_introEndPos).addScaledVector(_introBackDir, -6.0);
+  _introLookTarget.y = Math.max(1.2, _introEndPos.y - 0.35);
+  _introLookMat.lookAt(_introStartPos, _introLookTarget, _showcaseUp);
+  _introStartQuat.setFromRotationMatrix(_introLookMat);
+
+  camera.position.copy(_introStartPos);
+  camera.quaternion.copy(_introStartQuat);
+
+  const ruleText = state.rule === 'turf'
+    ? `TURF WAR // ${TURF_CFG.DURATION}s`
+    : `KILL BATTLE // FIRST TO ${PLAYER_CFG.WIN_SCORE}`;
+  hud.showIntroVsCard({
+    stageName: arena.stageCfg.name,
+    ruleText: isPractice ? `PRACTICE // ${arena.stageCfg.name}` : ruleText,
+    playerName: state.mode === 'online' ? (state.localRole === 'host' ? 'HOST (YOU)' : 'GUEST (YOU)') : 'YOU',
+    playerCol: state.playerColor,
+    enemyName,
+    enemyCol: state.enemyColor,
+  });
+}
+
+function updateMatchIntro(dt) {
+  if (!matchIntro.active) return;
+  matchIntro.timer += dt;
+
+  if (matchIntro.phase === 'vs') {
+    // VS カード表示中：俯瞰アングルでゆっくり横パン
+    const p = Math.min(1, matchIntro.timer / Math.max(0.01, matchIntro.vsDur));
+    camera.position.copy(_introStartPos);
+    camera.position.y += Math.sin(p * Math.PI) * 0.35;
+    camera.quaternion.copy(_introStartQuat);
+
+    if (matchIntro.timer >= matchIntro.vsDur) {
+      matchIntro.phase = 'zoom';
+      matchIntro.timer = 0;
+      hud.hideIntroVsCard();
+    }
+  } else if (matchIntro.phase === 'zoom') {
+    // 自視点へカメラを滑らかに寄せる（easeOutCubic）
+    const p = Math.min(1, matchIntro.timer / Math.max(0.01, matchIntro.zoomDur));
+    const ease = 1 - Math.pow(1 - p, 3);
+    camera.position.lerpVectors(_introStartPos, _introEndPos, ease);
+    camera.quaternion.slerpQuaternions(_introStartQuat, _introEndQuat, ease);
+
+    if (p >= 1) {
+      matchIntro.phase = 'count';
+      matchIntro.timer = 0;
+      matchIntro.countNum = 3;
+      player.vmRoot.visible = true;
+      camera.position.copy(_introEndPos);
+      camera.quaternion.copy(_introEndQuat);
+      hud.showIntroCountdown('3', false);
+      sound.playCountdownTick(3);
+    }
+  } else if (matchIntro.phase === 'count') {
+    // 3 → 2 → 1 カウント中（カメラは自視点で固定・移動/射撃不可）
+    camera.position.copy(_introEndPos);
+    camera.quaternion.copy(_introEndQuat);
+
+    if (matchIntro.timer >= matchIntro.stepDur) {
+      matchIntro.timer -= matchIntro.stepDur;
+      matchIntro.countNum -= 1;
+      if (matchIntro.countNum >= 1) {
+        hud.showIntroCountdown(String(matchIntro.countNum), false);
+        sound.playCountdownTick(matchIntro.countNum);
+      } else {
+        // GO! 画面一瞬明るく＋戦闘解禁！
+        matchIntro.phase = 'go';
+        matchIntro.timer = 0;
+        player.enabled = true;
+        player.vmRoot.visible = true;
+        hud.showIntroCountdown('GO!', true);
+        sound.playCountdownTick(0);
+      }
+    }
+  } else if (matchIntro.phase === 'go') {
+    if (matchIntro.timer >= MATCH_INTRO_CFG.GO_DISPLAY_DURATION) {
+      matchIntro.active = false;
+      matchIntro.phase = 'idle';
+      hud.hideIntroOverlay();
+    }
+  }
+}
 
 // オンライン相手の滑らか補間状態
 const remote = {
@@ -123,6 +427,9 @@ function switchStage(stageId) {
   figEffects.clearAll();
   arena = buildArena(scene, renderer, nextId);
   arenaPaint.paintScale = arena.stageCfg.paintScale;
+  if (state.mode === 'title') {
+    stageTitleDiorama();
+  }
   if (window.__TOYBOX__) window.__TOYBOX__.arena = arena;
 }
 
@@ -230,6 +537,8 @@ function saveLoadout(ids) {
 const loadoutState = {
   active: false,
   selected: loadSavedLoadout(),
+  focusedWeaponId: 'ar',
+  lastSnappedSlot: -1,
   mode: 'npc',       // 'npc' | 'practice' | 'online'
   diff: 'normal',
   role: 'host',
@@ -239,6 +548,7 @@ const loadoutState = {
   remoteReady: false,
 };
 
+const loadoutTrayWrapEl = document.getElementById('loadout-tray-wrap');
 const loadoutTrayEl = document.getElementById('loadout-tray');
 const loadoutGridEl = document.getElementById('loadout-grid');
 const loadoutCountBadgeEl = document.getElementById('loadout-count-badge');
@@ -246,6 +556,40 @@ const loadoutModePillEl = document.getElementById('loadout-mode-pill');
 const loadoutOppStatusEl = document.getElementById('loadout-opp-status');
 const loadoutStatusNoteEl = document.getElementById('loadout-status-note');
 const btnLoadoutStart = document.getElementById('btn-loadout-start');
+const loSpecNameEl = document.getElementById('lo-spec-name');
+const loSpecAbilityEl = document.getElementById('lo-spec-ability');
+const loSpecDescEl = document.getElementById('lo-spec-desc');
+const loStatBars = {
+  damage:   { bar: document.getElementById('lo-stat-damage-bar'),   val: document.getElementById('lo-stat-damage-val') },
+  fireRate: { bar: document.getElementById('lo-stat-firerate-bar'), val: document.getElementById('lo-stat-firerate-val') },
+  bounces:  { bar: document.getElementById('lo-stat-bounces-bar'),  val: document.getElementById('lo-stat-bounces-val') },
+  mobility: { bar: document.getElementById('lo-stat-mobility-bar'), val: document.getElementById('lo-stat-mobility-val') },
+};
+
+function updateLoadoutShowcase(weaponId, animatePop = true) {
+  const w = getWeaponById(weaponId);
+  loadoutState.focusedWeaponId = w.id;
+  if (loSpecNameEl) loSpecNameEl.textContent = w.name;
+  if (loSpecAbilityEl) loSpecAbilityEl.textContent = w.abilityName;
+  if (loSpecDescEl) loSpecDescEl.textContent = w.abilityDesc;
+
+  const stats = computeWeaponStatBars(w);
+  for (const key of Object.keys(loStatBars)) {
+    const entry = loStatBars[key];
+    const s = stats[key];
+    if (entry.bar && s) entry.bar.style.width = `${s.pct}%`;
+    if (entry.val && s) entry.val.textContent = s.label;
+  }
+
+  weaponPreview.setInkColor(state.playerColor.hex);
+  weaponPreview.setWeapon(w.id, animatePop);
+
+  if (loadoutGridEl) {
+    loadoutGridEl.querySelectorAll('.lo-card').forEach((card) => {
+      card.classList.toggle('is-focused', card.getAttribute('data-weapon-id') === w.id);
+    });
+  }
+}
 
 function applySelectedLoadoutToGame() {
   const chosen = loadoutState.selected.length === LOADOUT_SIZE
@@ -292,7 +636,7 @@ function renderLoadoutUI() {
       const pill = document.createElement('div');
       if (wId) {
         const w = getWeaponById(wId);
-        pill.className = 'lo-slot-pill';
+        pill.className = `lo-slot-pill${loadoutState.lastSnappedSlot === i ? ' just-snapped' : ''}`;
         pill.title = locked ? '準備完了済み' : 'クリックで外す';
         pill.innerHTML = `
           <span class="lo-slot-num">${i + 1}</span>
@@ -301,9 +645,14 @@ function renderLoadoutUI() {
           </svg>
           <span class="lo-slot-name">${w.shortName}</span>
         `;
+        pill.addEventListener('pointerenter', () => {
+          updateLoadoutShowcase(w.id, true);
+        });
         if (!locked) {
           pill.addEventListener('click', () => {
             loadoutState.selected.splice(i, 1);
+            loadoutState.lastSnappedSlot = -1;
+            sound.playUiClick('back');
             renderLoadoutUI();
           });
         }
@@ -322,10 +671,12 @@ function renderLoadoutUI() {
     for (const w of WEAPONS) {
       const slotPos = loadoutState.selected.indexOf(w.id);
       const isSelected = slotPos !== -1;
+      const isFocused = loadoutState.focusedWeaponId === w.id;
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = `lo-card${isSelected ? ' selected' : ''}${isFull ? ' is-full' : ''}`;
+      card.className = `lo-card${isSelected ? ' selected' : ''}${isFull ? ' is-full' : ''}${isFocused ? ' is-focused' : ''}`;
       card.setAttribute('data-weapon-id', w.id);
+      card.setAttribute('data-no-generic-click-sfx', '1');
       card.innerHTML = `
         <div class="lo-card-top">
           <span class="lo-bounce-tag">MAX ${w.maxBounces}</span>
@@ -340,22 +691,44 @@ function renderLoadoutUI() {
         <span class="lo-ability">${w.abilityName}</span>
         <span class="lo-desc">${w.abilityDesc}</span>
       `;
+      card.addEventListener('pointerenter', () => {
+        updateLoadoutShowcase(w.id, true);
+      });
+      card.addEventListener('focus', () => {
+        updateLoadoutShowcase(w.id, true);
+      });
       card.addEventListener('click', () => {
+        updateLoadoutShowcase(w.id, true);
         if (locked) return;
         const idx = loadoutState.selected.indexOf(w.id);
+        let snappedSlot = -1;
         if (idx !== -1) {
           loadoutState.selected.splice(idx, 1);
+          sound.playUiClick('back');
         } else if (loadoutState.selected.length < LOADOUT_SIZE) {
           loadoutState.selected.push(w.id);
+          snappedSlot = loadoutState.selected.length - 1;
+          const nowComplete = loadoutState.selected.length === LOADOUT_SIZE;
+          sound.playLoadoutSnap(snappedSlot, nowComplete);
+          if (nowComplete && loadoutTrayWrapEl) {
+            hud._triggerClassOnce(loadoutTrayWrapEl, 'just-complete', 580);
+          }
         } else {
           // 3本満タン時に別の武器を押したら SLOT 3 とスマート入れ替え
           loadoutState.selected[LOADOUT_SIZE - 1] = w.id;
+          snappedSlot = LOADOUT_SIZE - 1;
+          sound.playLoadoutSnap(snappedSlot, true);
+          if (loadoutTrayWrapEl) {
+            hud._triggerClassOnce(loadoutTrayWrapEl, 'just-complete', 580);
+          }
         }
+        loadoutState.lastSnappedSlot = snappedSlot;
         renderLoadoutUI();
       });
       loadoutGridEl.appendChild(card);
     }
   }
+  loadoutState.lastSnappedSlot = -1;
 
   if (btnLoadoutStart) {
     const canGo = count === LOADOUT_SIZE;
@@ -388,6 +761,7 @@ function renderLoadoutUI() {
 
 function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = '', config = null }) {
   sound.ensure();
+  cancelMatchIntro();
   state.mode = 'title';
   state.paused = false;
   state.matchOver = false;
@@ -396,12 +770,13 @@ function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = ''
   player.resetJuice();
   player.exitPointerLock();
   hitStop.reset();
-  playerFigure.playPose(null);
-  enemyFigure.playPose(null);
   hud.clearCombatVfx();
+  hud.clearKillFeed();
+  hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
   hud.setScope(false);
   hud.setResumeHint(false);
+  stageTitleDiorama();
 
   loadoutState.active = true;
   loadoutState.mode = mode;
@@ -411,17 +786,26 @@ function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = ''
   loadoutState.onlineConfig = config;
   loadoutState.localReady = false;
   loadoutState.remoteReady = false;
+  loadoutState.lastSnappedSlot = -1;
   if (loadoutState.selected.length !== LOADOUT_SIZE) {
     loadoutState.selected = loadSavedLoadout();
   }
+  loadoutState.focusedWeaponId = loadoutState.selected[0] || 'ar';
 
   renderLoadoutUI();
   hud.showScreen('loadout');
+  // 画面遷移のレイアウト確定後に3D回転プレビューを起動
+  setTimeout(() => {
+    if (!loadoutState.active) return;
+    weaponPreview.setActive(true);
+    updateLoadoutShowcase(loadoutState.focusedWeaponId, false);
+  }, 190);
 }
 
 function launchPendingMatch() {
   if (!loadoutState.active) return;
   loadoutState.active = false;
+  weaponPreview.setActive(false);
   applySelectedLoadoutToGame();
 
   if (loadoutState.mode === 'npc') {
@@ -436,6 +820,8 @@ function launchPendingMatch() {
 // ===== マッチ開始・リマッチ =====
 function startNpcMatch(diffKey) {
   sound.ensure();
+  cancelMatchIntro();
+  resetMatchStats();
   net.disconnect();
   state.mode = 'npc';
   state.rule = state.selectedRule;
@@ -451,6 +837,7 @@ function startNpcMatch(diffKey) {
   const [pCol, eCol] = pickDistinctPastelPair();
   rebuildEnemyFigure(eCol.hex);
   applyMatchColors(pCol, eCol);
+  playerFigure.setLayer(1);
   playerFigure.clearPaint();
   arenaPaint.clear();
 
@@ -461,8 +848,9 @@ function startNpcMatch(diffKey) {
   figEffects.clearAll();
   hitStop.reset();
   hud.clearCombatVfx();
+  hud.clearKillFeed();
+  hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
-  player.enabled = true;
   player.reset(arena.spawnPoints[0]);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -479,16 +867,20 @@ function startNpcMatch(diffKey) {
     'NPC'
   );
   hud.setScores(0, 0);
-  hud.setTurfProgress(state.turfTimeLeft, 50, 50);
+  hud.setTurfProgress(state.turfTimeLeft, 50, 50, true);
   hud.setHp(player.hp);
   hud.setWeapon(player.weaponIndex);
-  hud.setGravity(player.up, 0);
+  hud.setGravity(player.up, 0, PLAYER_CFG.GRAVITY_COOLDOWN, false);
+  hud.setDodge(0, 1.4, false);
   hud.setResumeHint(false);
+  beginMatchIntro({ enemyName: `NPC (${diffKey.toUpperCase()})`, isPractice: false });
   player.requestPointerLock();
 }
 
 function startPracticeMode() {
   sound.ensure();
+  cancelMatchIntro();
+  resetMatchStats();
   net.disconnect();
   state.mode = 'practice';
   state.rule = state.selectedRule;
@@ -502,6 +894,7 @@ function startPracticeMode() {
   const [pCol, eCol] = pickDistinctPastelPair();
   rebuildEnemyFigure(eCol.hex);
   applyMatchColors(pCol, eCol);
+  playerFigure.setLayer(1);
   playerFigure.clearPaint();
   arenaPaint.clear();
   enemyFigure.setVisible(true);
@@ -513,8 +906,9 @@ function startPracticeMode() {
   figEffects.clearAll();
   hitStop.reset();
   hud.clearCombatVfx();
+  hud.clearKillFeed();
+  hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
-  player.enabled = true;
   player.reset(ps.playerSpawn);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -529,16 +923,20 @@ function startPracticeMode() {
   hud.setRuleDisplay(state.rule);
   hud.setModeInfo(state.rule === 'turf' ? 'TURF PRACTICE' : 'PRACTICE', 'DUMMY');
   hud.setScores(0, 0);
-  hud.setTurfProgress(state.turfTimeLeft, 50, 50);
+  hud.setTurfProgress(state.turfTimeLeft, 50, 50, true);
   hud.setHp(player.hp);
   hud.setWeapon(player.weaponIndex);
-  hud.setGravity(player.up, 0);
+  hud.setGravity(player.up, 0, PLAYER_CFG.GRAVITY_COOLDOWN, false);
+  hud.setDodge(0, 1.4, false);
   hud.setResumeHint(false);
+  beginMatchIntro({ enemyName: 'DUMMY', isPractice: true });
   player.requestPointerLock();
 }
 
 function startOnlineMatch(role, roomCode, config = null) {
   sound.ensure();
+  cancelMatchIntro();
+  resetMatchStats();
   state.mode = 'online';
   state.localRole = role;
   state.paused = false;
@@ -568,6 +966,7 @@ function startOnlineMatch(role, roomCode, config = null) {
 
   rebuildEnemyFigure(eCol.hex);
   applyMatchColors(pCol, eCol);
+  playerFigure.setLayer(1);
   playerFigure.clearPaint();
   arenaPaint.clear();
   enemyFigure.setVisible(true);
@@ -579,8 +978,9 @@ function startOnlineMatch(role, roomCode, config = null) {
   figEffects.clearAll();
   hitStop.reset();
   hud.clearCombatVfx();
+  hud.clearKillFeed();
+  hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
-  player.enabled = true;
   player.reset(mySpawn);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -600,26 +1000,31 @@ function startOnlineMatch(role, roomCode, config = null) {
   figEffects.spawnSpawnRing(remote.targetPos, remote.up, state.enemyColor.hex);
   sound.playSpawnPop(0);
 
+  const oppName = role === 'host' ? 'GUEST' : 'HOST';
   hud.showScreen('playing');
   hud.setRuleDisplay(state.rule);
   hud.setModeInfo(
     state.rule === 'turf' ? `TURF // ${roomCode}` : `1V1 // ${roomCode}`,
-    role === 'host' ? 'GUEST' : 'HOST'
+    oppName
   );
   hud.setScores(0, 0);
-  hud.setTurfProgress(state.turfTimeLeft, 50, 50);
+  hud.setTurfProgress(state.turfTimeLeft, 50, 50, true);
   hud.setHp(player.hp);
   hud.setWeapon(player.weaponIndex);
-  hud.setGravity(player.up, 0);
+  hud.setGravity(player.up, 0, PLAYER_CFG.GRAVITY_COOLDOWN, false);
+  hud.setDodge(0, 1.4, false);
   hud.setResumeHint(false);
+  beginMatchIntro({ enemyName: oppName, isPractice: false });
   player.requestPointerLock();
 }
 
 function returnToTitle() {
   net.disconnect();
+  cancelMatchIntro();
   loadoutState.active = false;
   loadoutState.localReady = false;
   loadoutState.remoteReady = false;
+  weaponPreview.setActive(false);
   state.mode = 'title';
   state.paused = false;
   state.matchOver = false;
@@ -628,20 +1033,21 @@ function returnToTitle() {
   player.resetJuice();
   player.exitPointerLock();
   hitStop.reset();
-  playerFigure.playPose(null);
-  enemyFigure.playPose(null);
-  enemyFigure.setVisible(false);
   projectiles.clearAll();
   figEffects.clearAll();
   arenaPaint.clear();
   hud.clearCombatVfx();
+  hud.clearKillFeed();
+  hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
   hud.setScope(false);
   hud.setResumeHint(false);
+  stageTitleDiorama();
   hud.showScreen('home');
 }
 
 function triggerMatchEnd(playerWon, detail, customScoreText = null) {
+  cancelMatchIntro();
   state.matchOver = true;
   player.enabled = false;
   player.setScoping(false);
@@ -650,11 +1056,11 @@ function triggerMatchEnd(playerWon, detail, customScoreText = null) {
   hitStop.reset();
   hud.clearCombatVfx();
   sound.resetLowHpAudio();
-  playerFigure.playPose(playerWon ? 'victory' : 'defeat');
-  enemyFigure.playPose(playerWon ? 'defeat' : 'victory');
+  stageResultDiorama(playerWon);
   hud.setScope(false);
   hud.setResumeHint(false);
-  hud.showResult(playerWon, state.playerScore, state.enemyScore, detail);
+  sound.playResultFanfare(playerWon);
+  hud.showResult(playerWon, state.playerScore, state.enemyScore, detail, buildResultStatsPayload());
   if (customScoreText && hud.resultScore) {
     hud.resultScore.textContent = customScoreText;
   }
@@ -680,7 +1086,13 @@ function finishTurfMatch() {
 }
 
 // ===== キル＆ダメージ処理 =====
-function handlePlayerKilled(bounces, zone, weaponName = '') {
+function getEnemyDisplayName() {
+  if (state.mode === 'online') return state.localRole === 'host' ? 'GUEST' : 'HOST';
+  if (state.mode === 'practice') return 'DUMMY';
+  return 'NPC';
+}
+
+function handlePlayerKilled(bounces, zone, weaponName = '', weaponId = 'ar') {
   if (!player.alive) return;
   player.alive = false;
   player.hp = 0;
@@ -697,6 +1109,15 @@ function handlePlayerKilled(bounces, zone, weaponName = '') {
   if (state.mode === 'npc' || state.mode === 'online') {
     state.enemyScore += 1;
     hud.setScores(state.playerScore, state.enemyScore);
+    hud.pushKillFeed({
+      killerName: getEnemyDisplayName(),
+      killerColorCss: state.enemyColor.css,
+      victimName: 'YOU',
+      victimColorCss: state.playerColor.css,
+      weaponId: weaponId || 'ar',
+      bounces,
+      zone,
+    });
     hud.showKillBanner({
       title: 'SPLATTED!',
       bounces,
@@ -723,7 +1144,8 @@ function handlePlayerKilled(bounces, zone, weaponName = '') {
   }
 }
 
-function handleEnemyKilled(bounces, zone, weaponName = '') {
+function handleEnemyKilled(bounces, zone, weaponName = '', weaponId = 'ar', damage = 0) {
+  recordKillBestShot({ bounces, zone, weaponId, weaponName, damage });
   sound.playShatter();
   sound.playKillConfirm(bounces, zone === 'head');
   player.addTrauma(JUICE_CFG.TRAUMA.KILL);
@@ -733,6 +1155,15 @@ function handleEnemyKilled(bounces, zone, weaponName = '') {
   figEffects.spawnShatter(enemyFigure, downVec);
   enemyFigure.setVisible(false);
 
+  hud.pushKillFeed({
+    killerName: 'YOU',
+    killerColorCss: state.playerColor.css,
+    victimName: getEnemyDisplayName(),
+    victimColorCss: state.enemyColor.css,
+    weaponId: weaponId || player.getWeapon().id,
+    bounces,
+    zone,
+  });
   hud.showKillBanner({
     title: zone === 'head' ? 'HEADSHOT SPLAT!' : bounces >= 2 ? 'BANK SHOT SPLAT!' : 'SPLAT!',
     bounces,
@@ -778,6 +1209,7 @@ player.setCallbacks({
   onShoot: ({ shots, origin, dir, weaponId }) => {
     hud.pulseCrosshair();
     const list = shots && shots.length > 0 ? shots : [{ origin, dir }];
+    matchStats.shotsFired += list.length;
     // マズルフラッシュ（1トリガーにつき1回・ビューモデル銃口位置）
     player.getMuzzleWorldPosition(_tmpMuzzlePos);
     projectiles.spawnMuzzleFlash({
@@ -845,7 +1277,7 @@ player.setCallbacks({
   onPointerLockChange: (locked) => {
     if (state.mode === 'title' || state.matchOver) return;
     if (!locked && !state.paused) {
-      hud.setResumeHint(true);
+      hud.setResumeHint(!(matchIntro.active && matchIntro.phase !== 'go'));
     } else if (locked) {
       state.paused = false;
       hud.showScreen('playing');
@@ -885,6 +1317,8 @@ net.onConnected = (role, code) => {
 net.onDisconnected = () => {
   if (loadoutState.active && loadoutState.mode === 'online') {
     loadoutState.active = false;
+    weaponPreview.setActive(false);
+    stageTitleDiorama();
     hud.showScreen('home');
     return;
   }
@@ -1022,7 +1456,7 @@ net.onMessage = (msg) => {
     player.addTrauma(JUICE_CFG.TRAUMA.DAMAGED);
     sound.playHit(msg.zone === 'head', msg.bounces);
     if (player.hp <= 0) {
-      handlePlayerKilled(msg.bounces, msg.zone, msg.weaponName || '');
+      handlePlayerKilled(msg.bounces, msg.zone, msg.weaponName || '', msg.weaponId || remote.weaponId || 'ar');
     }
   } else if (msg.type === 'gravity') {
     const p = new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]);
@@ -1076,7 +1510,11 @@ document.getElementById('btn-loadout-random')?.addEventListener('click', () => {
     [ids[i], ids[j]] = [ids[j], ids[i]];
   }
   loadoutState.selected = ids.slice(0, LOADOUT_SIZE);
+  loadoutState.lastSnappedSlot = LOADOUT_SIZE - 1;
+  sound.playLoadoutSnap(2, true);
+  if (loadoutTrayWrapEl) hud._triggerClassOnce(loadoutTrayWrapEl, 'just-complete', 580);
   renderLoadoutUI();
+  updateLoadoutShowcase(loadoutState.selected[0], true);
 });
 
 document.getElementById('btn-loadout-back')?.addEventListener('click', () => {
@@ -1086,6 +1524,8 @@ document.getElementById('btn-loadout-back')?.addEventListener('click', () => {
   loadoutState.active = false;
   loadoutState.localReady = false;
   loadoutState.remoteReady = false;
+  weaponPreview.setActive(false);
+  stageTitleDiorama();
   hud.showScreen('home');
 });
 
@@ -1221,17 +1661,24 @@ const adsSensSliderEl = document.getElementById('ads-sens-slider');
 const adsSensValueEl = document.getElementById('ads-sens-value');
 const shakeSliderEl = document.getElementById('shake-slider');
 const shakeValueEl = document.getElementById('shake-value');
+const hudScaleSliderEl = document.getElementById('hud-scale-slider');
+const hudScaleValueEl = document.getElementById('hud-scale-value');
 
 function syncSensitivityUI() {
   const s = keybinds.getSensitivity();
   const ads = keybinds.getAdsSensitivity();
   const shakePct = Math.round(keybinds.getCameraShake() * 100);
+  const hudScale = keybinds.getHudScale();
+  const hudPct = Math.round(hudScale * 100);
   if (sensSliderEl) sensSliderEl.value = String(s);
   if (sensValueEl) sensValueEl.textContent = s.toFixed(2);
   if (adsSensSliderEl) adsSensSliderEl.value = String(ads);
   if (adsSensValueEl) adsSensValueEl.textContent = `${ads.toFixed(2)}x`;
   if (shakeSliderEl) shakeSliderEl.value = String(shakePct);
   if (shakeValueEl) shakeValueEl.textContent = `${shakePct}%`;
+  if (hudScaleSliderEl) hudScaleSliderEl.value = String(hudPct);
+  if (hudScaleValueEl) hudScaleValueEl.textContent = `${hudPct}%`;
+  hud.setHudScale(hudScale);
 }
 
 sensSliderEl?.addEventListener('input', () => {
@@ -1246,6 +1693,38 @@ shakeSliderEl?.addEventListener('input', () => {
   const pct = parseFloat(shakeSliderEl.value);
   keybinds.setCameraShake(Number.isFinite(pct) ? pct / 100 : 1.0);
 });
+
+hudScaleSliderEl?.addEventListener('input', () => {
+  const pct = parseFloat(hudScaleSliderEl.value);
+  keybinds.setHudScale(Number.isFinite(pct) ? pct / 100 : 1.0);
+});
+
+// メニュー共通：ホバー音＆クリック音（イベント委任で全ボタンを統一）
+const menuOverlayEl = document.getElementById('menu-overlay');
+let _lastHoveredBtn = null;
+menuOverlayEl?.addEventListener('pointerover', (e) => {
+  const target = e.target.closest('button:not(:disabled), .lo-slot-pill:not(.empty)');
+  if (!target || target === _lastHoveredBtn) return;
+  _lastHoveredBtn = target;
+  sound.playUiHover();
+});
+menuOverlayEl?.addEventListener('pointerout', (e) => {
+  if (_lastHoveredBtn && !e.relatedTarget?.closest?.('button, .lo-slot-pill')) {
+    _lastHoveredBtn = null;
+  }
+});
+menuOverlayEl?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button:not(:disabled)');
+  if (!btn || btn.hasAttribute('data-no-generic-click-sfx')) return;
+  const id = btn.id || '';
+  if (id.includes('back') || id.includes('title') || id.includes('reset')) {
+    sound.playUiClick('back');
+  } else if (btn.classList.contains('btn-stage') || btn.classList.contains('btn-rule') || id === 'btn-loadout-random') {
+    sound.playUiClick('toggle');
+  } else {
+    sound.playUiClick('confirm');
+  }
+}, true);
 
 function renderKeybindList() {
   if (!keybindListEl) return;
@@ -1363,11 +1842,12 @@ window.addEventListener('keydown', (e) => {
       player.requestPointerLock();
     }
   }
-  if (e.code === 'KeyF' && !state.paused && player.alive && !player.isLocked) {
+  if (e.code === 'KeyF' && !state.paused && !matchIntro.active && player.alive && !player.isLocked) {
     const baseDir = new THREE.Vector3();
     camera.getWorldDirection(baseDir);
     const wCfg = player.getWeapon();
     const dirs = computeWeaponShotDirections(baseDir, player.visualUp, wCfg, 1.0);
+    matchStats.shotsFired += dirs.length;
     player.applyWeaponRecoil(wCfg);
     hud.pulseCrosshair();
     sound.playShoot(wCfg.id, 0);
@@ -1421,6 +1901,7 @@ window.__TOYBOX__ = {
 };
 
 // ===== メインゲームループ =====
+stageTitleDiorama();
 const clock = new THREE.Clock();
 let elapsed = 0;
 
@@ -1432,15 +1913,22 @@ function animate() {
   if (state.mode === 'title') {
     hitStop.reset();
     const isDream = arena.stageId === 'dreamland';
-    const orbitR = isDream ? 33.5 : 18.5;
-    const baseH = isDream ? 15.5 : 8.0;
-    const lookY = isDream ? 6.5 : 3.4;
+    const orbitR = isDream ? 24.5 : 15.8;
+    const baseH = isDream ? 9.6 : 6.4;
+    const lookY = isDream ? 3.5 : 1.9;
+    const orbitSpeed = prefersReducedMotion() ? 0.04 : 0.13;
     camera.position.set(
-      Math.cos(elapsed * 0.12) * orbitR,
-      baseH + Math.sin(elapsed * 0.18) * 3.0,
-      Math.sin(elapsed * 0.12) * orbitR
+      Math.cos(elapsed * orbitSpeed) * orbitR,
+      baseH + Math.sin(elapsed * 0.22) * 1.4,
+      Math.sin(elapsed * orbitSpeed) * orbitR
     );
-    camera.lookAt(0, lookY, 0);
+    camera.lookAt(0, lookY, isDream ? 0 : 2.8);
+    // タイトル背景で2体の人形が待機アニメ（呼吸・重心揺れ・見回し）を再生
+    playerFigure.updateAnimation({ dt: realDt });
+    enemyFigure.updateAnimation({ dt: realDt });
+    if (loadoutState.active) {
+      weaponPreview.update(realDt);
+    }
     figEffects.update(realDt, arena.raycastMeshes);
     hud.update(realDt);
     renderer.render(scene, camera);
@@ -1453,7 +1941,23 @@ function animate() {
   const isOnline = state.mode === 'online';
   const physicsDt = isOnline ? realDt : visualDt;
 
+  // 試合開始イントロ（VSカード → 視点寄せ → 3・2・1）中は移動・射撃・タイマー停止
+  const introBlocking = matchIntro.active && matchIntro.phase !== 'go';
+  if (!state.paused && !state.matchOver && introBlocking) {
+    updateMatchIntro(realDt);
+    playerFigure.updateAnimation({ dt: realDt });
+    enemyFigure.updateAnimation({ dt: realDt });
+    figEffects.update(realDt, arena.raycastMeshes);
+    hud.update(realDt, camera);
+    renderer.render(scene, camera);
+    return;
+  }
+
   if (!state.paused && !state.matchOver) {
+    if (matchIntro.active && matchIntro.phase === 'go') {
+      updateMatchIntro(realDt);
+    }
+
     // ナワバリバトル：制限時間カウントダウン＆リアルタイム塗りゲージ更新（実時間で進行）
     if (state.rule === 'turf') {
       const stats = arenaPaint.getTurfStats();
@@ -1489,7 +1993,9 @@ function animate() {
         figEffects.spawnSpawnRing(player.footPos, player.up, state.playerColor.hex);
         sound.playSpawnPop(0);
         hud.setHp(player.hp);
-        hud.setGravity(player.up, 0);
+        hud.resetCooldownTrackers();
+        hud.setGravity(player.up, 0, PLAYER_CFG.GRAVITY_COOLDOWN, false);
+        hud.setDodge(0, 1.4, false);
       }
     }
     if (state.enemyRespawnTimer > 0) {
@@ -1513,8 +2019,8 @@ function animate() {
     // プレイヤー更新（物理は physicsDt、カメラ・ビューモデル演出は visualDt、シェイク減衰は realDt）
     player.update(physicsDt, arena.colliders, arena.raycastMeshes, visualDt, realDt);
     syncPlayerFigure(visualDt);
-    hud.setGravity(player.up, player.gravityCooldown);
-    hud.setDodge(player.dodgeCooldown);
+    hud.setGravity(player.up, player.gravityCooldown, PLAYER_CFG.GRAVITY_COOLDOWN, player.alive);
+    hud.setDodge(player.dodgeCooldown, 1.4, player.alive);
     hud.setScope(player.isScoping);
 
     // 対戦相手更新
@@ -1638,6 +2144,7 @@ function animate() {
               ? _tmpHitDir.copy(hit.normal).negate()
               : null;
           if (hit.bounces === 0) {
+            matchStats.zeroBounceBlocks += 1;
             enemyFigure.triggerHitReaction({ zone: hit.zone, hitDirWorld, bounces: 0 });
             hud.showHitMarker('zero', '0 BOUNCE // NO DAMAGE', state.playerColor.css);
             hud.spawnDamageNumber({
@@ -1654,6 +2161,10 @@ function animate() {
             }
             return;
           }
+
+          matchStats.validHits += 1;
+          matchStats.totalHitBounces += hit.bounces;
+          if (hit.zone === 'head') matchStats.headshots += 1;
 
           enemyFigure.triggerHitReaction({ zone: hit.zone, hitDirWorld, bounces: hit.bounces });
           sound.playHit(hit.zone === 'head', hit.bounces);
@@ -1677,6 +2188,7 @@ function animate() {
               damage: hit.damage,
               zone: hit.zone,
               paintColor: hit.paintColor,
+              weaponId: hit.weapon?.id || player.getWeapon().id,
               weaponName: hit.weapon?.name || '',
               point: [hit.point.x, hit.point.y, hit.point.z],
               normal: [hit.normal.x, hit.normal.y, hit.normal.z],
@@ -1714,7 +2226,13 @@ function animate() {
           });
 
           if (didKill) {
-            handleEnemyKilled(hit.bounces, hit.zone, hit.weapon?.name || '');
+            handleEnemyKilled(
+              hit.bounces,
+              hit.zone,
+              hit.weapon?.name || '',
+              hit.weapon?.id || player.getWeapon().id,
+              hit.damage
+            );
           }
         } else if (hit.ownerId === 'enemy' && state.mode === 'npc' && player.alive) {
           const hitDirWorld = hit.incomingDir
@@ -1736,7 +2254,7 @@ function animate() {
           }
           player.addTrauma(JUICE_CFG.TRAUMA.DAMAGED);
           if (player.hp <= 0) {
-            handlePlayerKilled(hit.bounces, hit.zone, hit.weapon?.name || '');
+            handlePlayerKilled(hit.bounces, hit.zone, hit.weapon?.name || '', hit.weapon?.id || 'ar');
           }
         }
       },
@@ -1784,7 +2302,21 @@ function animate() {
   const lowHp = hud.setLowHpState(player.hp, player.alive, !state.paused && !state.matchOver);
   sound.updateLowHpAudio(realDt, lowHp.active, lowHp.intensity);
 
-  if (state.matchOver && enemyFigure.root.visible) {
+  if (state.resultShowcaseActive) {
+    state.resultTime += realDt;
+    const cfg = getShowcaseCfg();
+    const sway = prefersReducedMotion() ? 0 : Math.sin(state.resultTime * 0.55) * 0.72;
+    const lift = prefersReducedMotion() ? 0 : Math.cos(state.resultTime * 0.42) * 0.14;
+    camera.position.set(
+      cfg.resultCamBase[0] + sway,
+      cfg.resultCamBase[1] + lift,
+      cfg.resultCamBase[2]
+    );
+    _resultLookTarget.set(cfg.resultLook[0], cfg.resultLook[1], cfg.resultLook[2]);
+    camera.lookAt(_resultLookTarget);
+    if (playerFigure.root.visible) playerFigure.updateAnimation({ dt: realDt });
+    if (enemyFigure.root.visible) enemyFigure.updateAnimation({ dt: realDt });
+  } else if (state.matchOver && enemyFigure.root.visible) {
     enemyFigure.updateAnimation({ dt: realDt });
   }
 

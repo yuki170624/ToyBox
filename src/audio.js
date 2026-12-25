@@ -7,6 +7,14 @@ export const AUDIO_VFX_CFG = {
   HEARTBEAT_INTERVAL_MAX: 0.92,
   HEARTBEAT_INTERVAL_MIN: 0.56,
   HEARTBEAT_VOL: 0.34,
+
+  UI_HOVER_DEBOUNCE_MS: 55,
+  UI_HOVER_VOL: 0.085,
+  UI_CLICK_VOL: 0.16,
+  UI_SNAP_VOL: 0.22,
+  UI_READY_VOL: 0.19,
+  UI_COUNTDOWN_VOL: 0.26,
+  UI_GO_VOL: 0.32,
 };
 
 class SoundEngine {
@@ -18,6 +26,7 @@ class SoundEngine {
     this._lowHpActive = false;
     this._lowHpIntensity = 0;
     this._heartbeatTimer = 0;
+    this._lastHoverMs = 0;
   }
 
   ensure() {
@@ -558,6 +567,215 @@ class SoundEngine {
     cGain.connect(this.master);
     chime.start(now + 0.055);
     chime.stop(now + 0.26);
+  }
+
+  // UIホバー音：繊細なプラスチックの微小カチッ音（未解禁時は無音で安全スキップ）
+  playUiHover() {
+    if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastHoverMs < AUDIO_VFX_CFG.UI_HOVER_DEBOUNCE_MS) return;
+    this._lastHoverMs = nowMs;
+
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(980, now);
+    osc.frequency.exponentialRampToValueAtTime(1280, now + 0.022);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(AUDIO_VFX_CFG.UI_HOVER_VOL, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.032);
+  }
+
+  // UIクリック音（'confirm' | 'back' | 'toggle'）
+  playUiClick(kind = 'confirm') {
+    if (!this.ensure()) return;
+    const now = this.ctx.currentTime;
+    const vol = AUDIO_VFX_CFG.UI_CLICK_VOL;
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    if (kind === 'back') {
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.065);
+    } else if (kind === 'toggle') {
+      osc.frequency.setValueAtTime(640, now);
+      osc.frequency.exponentialRampToValueAtTime(920, now + 0.048);
+    } else {
+      osc.frequency.setValueAtTime(600, now);
+      osc.frequency.exponentialRampToValueAtTime(1040, now + 0.055);
+    }
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(vol, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.082);
+
+    if (kind === 'confirm') {
+      const sub = this.ctx.createOscillator();
+      const sGain = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(1320, now + 0.03);
+      sub.frequency.exponentialRampToValueAtTime(1560, now + 0.08);
+      sGain.gain.setValueAtTime(0.001, now + 0.03);
+      sGain.gain.linearRampToValueAtTime(vol * 0.65, now + 0.038);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      sub.connect(sGain);
+      sGain.connect(this.master);
+      sub.start(now + 0.03);
+      sub.stop(now + 0.105);
+    }
+  }
+
+  // ロードアウト：武器カードがトレイに「カチッ」とはまる物理音（3本揃うと完了チャイム）
+  playLoadoutSnap(slotIndex = 0, isComplete = false) {
+    if (!this.ensure()) return;
+    const now = this.ctx.currentTime;
+    const vol = AUDIO_VFX_CFG.UI_SNAP_VOL;
+    const pitchBase = [660, 784, 988][Math.max(0, Math.min(2, slotIndex))];
+
+    // ABSプラスチックのはめ込み「カチッ」
+    const clickOsc = this.ctx.createOscillator();
+    const clickGain = this.ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(1520, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(420, now + 0.035);
+    clickGain.gain.setValueAtTime(vol, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+    clickOsc.connect(clickGain);
+    clickGain.connect(this.master);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.048);
+
+    // スロットに応じた小気味よい確認トーン
+    const tone = this.ctx.createOscillator();
+    const tGain = this.ctx.createGain();
+    tone.type = 'sine';
+    tone.frequency.setValueAtTime(pitchBase, now + 0.018);
+    tone.frequency.exponentialRampToValueAtTime(pitchBase * 1.12, now + 0.095);
+    tGain.gain.setValueAtTime(0.001, now + 0.018);
+    tGain.gain.linearRampToValueAtTime(vol * 0.72, now + 0.026);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    tone.connect(tGain);
+    tGain.connect(this.master);
+    tone.start(now + 0.018);
+    tone.stop(now + 0.13);
+
+    if (isComplete) {
+      const done = this.ctx.createOscillator();
+      const dGain = this.ctx.createGain();
+      done.type = 'sine';
+      done.frequency.setValueAtTime(1319, now + 0.07);
+      done.frequency.exponentialRampToValueAtTime(1568, now + 0.19);
+      dGain.gain.setValueAtTime(0.001, now + 0.07);
+      dGain.gain.linearRampToValueAtTime(vol * 0.78, now + 0.082);
+      dGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+      done.connect(dGain);
+      dGain.connect(this.master);
+      done.start(now + 0.07);
+      done.stop(now + 0.25);
+    }
+  }
+
+  // クールダウン完了音（重力ブーツ / 弾よけが使用可能になった瞬間）
+  playCooldownReady(kind = 'gravity') {
+    if (!this.ensure()) return;
+    const now = this.ctx.currentTime;
+    const vol = AUDIO_VFX_CFG.UI_READY_VOL;
+    const notes = kind === 'gravity' ? [880, 1319] : [740, 1109];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.045;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(vol * (idx === 0 ? 0.72 : 1.0), t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.14);
+    });
+  }
+
+  // 試合開始カウントダウン音（step: 3 | 2 | 1 | 0[GO!]）
+  playCountdownTick(step = 3) {
+    if (!this.ensure()) return;
+    const now = this.ctx.currentTime;
+
+    if (step === 0) {
+      // GO! 明るく弾ける3和音ファンファーレ
+      const chord = [523.25, 659.25, 783.99, 1046.5];
+      chord.forEach((freq, idx) => {
+        const t = now + idx * 0.022;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = idx === chord.length - 1 ? 'sine' : 'triangle';
+        osc.frequency.setValueAtTime(freq, t);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.02, t + 0.28);
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(AUDIO_VFX_CFG.UI_GO_VOL * 0.55, t + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
+        osc.connect(gain);
+        gain.connect(this.master);
+        osc.start(t);
+        osc.stop(t + 0.36);
+      });
+      return;
+    }
+
+    const freqMap = { 3: 523.25, 2: 587.33, 1: 659.25 };
+    const base = freqMap[step] || 523.25;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.96, now + 0.14);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(AUDIO_VFX_CFG.UI_COUNTDOWN_VOL, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  // リザルト画面ジングル（勝利：明るい上昇アルペジオ / 敗北：おもちゃ風下降）
+  playResultFanfare(won = true) {
+    if (!this.ensure()) return;
+    const now = this.ctx.currentTime;
+    const notes = won
+      ? [523.25, 659.25, 783.99, 1046.5, 1318.5]
+      : [493.88, 440.0, 392.0, 329.63];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * (won ? 0.075 : 0.11);
+      const isLast = idx === notes.length - 1;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = isLast ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(won ? 0.22 : 0.18, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (isLast ? 0.45 : 0.18));
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(t);
+      osc.stop(t + (isLast ? 0.48 : 0.2));
+    });
   }
 }
 
