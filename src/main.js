@@ -7,7 +7,8 @@ import { PlayerController } from './player.js';
 import { NpcFighter } from './ai.js';
 import { PeerNetwork, normalizeRoomCode } from './network.js';
 import { HudManager } from './hud.js';
-import { sound } from './audio.js';
+import { sound, AUDIO_VFX_CFG } from './audio.js';
+import { detectStandingMaterial } from './physics.js';
 import { keybinds, KEYBIND_META } from './keybinds.js';
 import { HitStop, JUICE_CFG, prefersReducedMotion } from './juice.js';
 import { WeaponPreviewStage, computeWeaponStatBars } from './ui_preview.js';
@@ -425,6 +426,7 @@ function updateMatchIntro(dt) {
         player.vmRoot.visible = true;
         hud.showIntroCountdown('GO!', true);
         sound.playCountdownTick(0);
+        sound.setBgmState({ mode: 'battle', intensity: computeBattleBgmIntensity(), paused: false, restartBeat: true });
       }
     }
   } else if (matchIntro.phase === 'go') {
@@ -449,11 +451,23 @@ const remote = {
   dodge: 0,
   dodgeX: 0,
   dodgeZ: 0,
+  stepTimer: 0.12,
   weaponId: 'ar',
   hp: PLAYER_CFG.MAX_HP,
   alive: true,
   hasData: false,
 };
+
+function computeBattleBgmIntensity() {
+  if (state.mode === 'practice') return 0.32;
+  if (state.rule === 'turf') {
+    const progress = 1 - Math.max(0, state.turfTimeLeft) / Math.max(1, TURF_CFG.DURATION);
+    return THREE.MathUtils.clamp(0.22 + progress * 0.92, 0.22, 1.0);
+  }
+  const topScore = Math.max(state.playerScore, state.enemyScore);
+  const denom = Math.max(1, PLAYER_CFG.WIN_SCORE - 1);
+  return THREE.MathUtils.clamp(0.24 + (topScore / denom) * 0.76, 0.24, 1.0);
+}
 
 function switchStage(stageId) {
   const nextId = stageId === 'toybox' ? 'toybox' : 'dreamland';
@@ -1035,6 +1049,7 @@ function startOnlineMatch(role, roomCode, config = null) {
   remote.hp = PLAYER_CFG.MAX_HP;
   remote.alive = true;
   remote.hasData = false;
+  remote.stepTimer = 0.12;
   enemyFigure.root.position.copy(remote.targetPos);
   enemyFigure.root.quaternion.copy(remote.targetQuat);
   enemyFigure.playPose(null);
@@ -1146,7 +1161,7 @@ function handlePlayerKilled(bounces, zone, weaponName = '', weaponId = 'ar') {
   sound.resetLowHpAudio();
   hud.flashDamage();
   player.addTrauma(JUICE_CFG.TRAUMA.KILLED);
-  sound.playShatter();
+  sound.playShatter(null, true);
   figEffects.spawnShatter(playerFigure, player.up.clone().negate());
 
   if (state.mode === 'npc' || state.mode === 'online') {
@@ -1189,7 +1204,7 @@ function handlePlayerKilled(bounces, zone, weaponName = '', weaponId = 'ar') {
 
 function handleEnemyKilled(bounces, zone, weaponName = '', weaponId = 'ar', damage = 0) {
   recordKillBestShot({ bounces, zone, weaponId, weaponName, damage });
-  sound.playShatter();
+  sound.playShatter(enemyFigure.root.position, false);
   sound.playKillConfirm(bounces, zone === 'head');
   player.addTrauma(JUICE_CFG.TRAUMA.KILL);
   hitStop.trigger(JUICE_CFG.HITSTOP.KILL_MS);
@@ -1412,9 +1427,13 @@ net.onMessage = (msg) => {
     remote.velR = msg.velR || 0;
     remote.pitch = msg.pitch || 0;
     remote.grounded = msg.grounded !== false;
+    const prevRemoteDodge = remote.dodge;
     remote.dodge = msg.dodge || 0;
     remote.dodgeX = msg.dodgeX || 0;
     remote.dodgeZ = msg.dodgeZ || 0;
+    if (remote.hasData && prevRemoteDodge <= 0.1 && remote.dodge > 0.25) {
+      sound.playDodge(0, enemyFigure.root.position);
+    }
     remote.hp = msg.hp ?? PLAYER_CFG.MAX_HP;
     if (msg.weaponId && msg.weaponId !== remote.weaponId) {
       remote.weaponId = msg.weaponId;
@@ -1422,13 +1441,14 @@ net.onMessage = (msg) => {
     }
     if (msg.alive && !remote.alive) {
       remote.alive = true;
+      remote.stepTimer = 0.12;
       enemyFigure.clearPaint();
       enemyFigure.setVisible(true);
       enemyFigure.root.position.copy(remote.targetPos);
       enemyFigure.root.quaternion.copy(remote.targetQuat);
       enemyFigure.triggerSpawn();
       figEffects.spawnSpawnRing(remote.targetPos, remote.up, state.enemyColor.hex);
-      sound.playSpawnPop(remote.targetPos.distanceTo(camera.position));
+      sound.playSpawnPop(remote.targetPos.distanceTo(camera.position), remote.targetPos);
     }
     if (!remote.hasData) {
       remote.hasData = true;
@@ -1443,7 +1463,7 @@ net.onMessage = (msg) => {
     const firstDir = new THREE.Vector3(rawList[0].dir[0], rawList[0].dir[1], rawList[0].dir[2]);
     const dist = firstOrigin.distanceTo(camera.position);
     const inkCol = typeof msg.inkColor === 'number' ? msg.inkColor : state.enemyColor.hex;
-    sound.playShoot(msg.weaponId, dist);
+    sound.playShoot(msg.weaponId, dist, firstOrigin);
     enemyFigure.triggerRecoil(0.24);
     projectiles.spawnMuzzleFlash({
       position: firstOrigin,
@@ -1509,7 +1529,7 @@ net.onMessage = (msg) => {
       Math.abs(remote.velR) > Math.abs(remote.velF) ? 'side' : 'front',
       remote.velR >= 0 ? 1 : -1
     );
-    sound.playGravityShift();
+    sound.playGravityShift(p);
   } else if (msg.type === 'rematch') {
     openLoadoutSelect({
       mode: 'online',
@@ -1706,6 +1726,12 @@ const shakeSliderEl = document.getElementById('shake-slider');
 const shakeValueEl = document.getElementById('shake-value');
 const hudScaleSliderEl = document.getElementById('hud-scale-slider');
 const hudScaleValueEl = document.getElementById('hud-scale-value');
+const bgmVolSliderEl = document.getElementById('bgm-vol-slider');
+const bgmVolValueEl = document.getElementById('bgm-vol-value');
+const sfxVolSliderEl = document.getElementById('sfx-vol-slider');
+const sfxVolValueEl = document.getElementById('sfx-vol-value');
+const uiVolSliderEl = document.getElementById('ui-vol-slider');
+const uiVolValueEl = document.getElementById('ui-vol-value');
 
 function syncSensitivityUI() {
   const s = keybinds.getSensitivity();
@@ -1713,6 +1739,13 @@ function syncSensitivityUI() {
   const shakePct = Math.round(keybinds.getCameraShake() * 100);
   const hudScale = keybinds.getHudScale();
   const hudPct = Math.round(hudScale * 100);
+  const bgmVol = keybinds.getBgmVolume();
+  const sfxVol = keybinds.getSfxVolume();
+  const uiVol = keybinds.getUiVolume();
+  const bgmPct = Math.round(bgmVol * 100);
+  const sfxPct = Math.round(sfxVol * 100);
+  const uiPct = Math.round(uiVol * 100);
+
   if (sensSliderEl) sensSliderEl.value = String(s);
   if (sensValueEl) sensValueEl.textContent = s.toFixed(2);
   if (adsSensSliderEl) adsSensSliderEl.value = String(ads);
@@ -1721,7 +1754,15 @@ function syncSensitivityUI() {
   if (shakeValueEl) shakeValueEl.textContent = `${shakePct}%`;
   if (hudScaleSliderEl) hudScaleSliderEl.value = String(hudPct);
   if (hudScaleValueEl) hudScaleValueEl.textContent = `${hudPct}%`;
+  if (bgmVolSliderEl) bgmVolSliderEl.value = String(bgmPct);
+  if (bgmVolValueEl) bgmVolValueEl.textContent = `${bgmPct}%`;
+  if (sfxVolSliderEl) sfxVolSliderEl.value = String(sfxPct);
+  if (sfxVolValueEl) sfxVolValueEl.textContent = `${sfxPct}%`;
+  if (uiVolSliderEl) uiVolSliderEl.value = String(uiPct);
+  if (uiVolValueEl) uiVolValueEl.textContent = `${uiPct}%`;
+
   hud.setHudScale(hudScale);
+  sound.setVolumes({ bgm: bgmVol, sfx: sfxVol, ui: uiVol });
 }
 
 sensSliderEl?.addEventListener('input', () => {
@@ -1741,6 +1782,37 @@ hudScaleSliderEl?.addEventListener('input', () => {
   const pct = parseFloat(hudScaleSliderEl.value);
   keybinds.setHudScale(Number.isFinite(pct) ? pct / 100 : 1.0);
 });
+
+bgmVolSliderEl?.addEventListener('input', () => {
+  sound.ensure();
+  const pct = parseFloat(bgmVolSliderEl.value);
+  keybinds.setBgmVolume(Number.isFinite(pct) ? pct / 100 : 0.65);
+});
+
+sfxVolSliderEl?.addEventListener('input', () => {
+  sound.ensure();
+  const pct = parseFloat(sfxVolSliderEl.value);
+  keybinds.setSfxVolume(Number.isFinite(pct) ? pct / 100 : 0.85);
+});
+sfxVolSliderEl?.addEventListener('change', () => {
+  sound.playBounce(1, 0);
+});
+
+uiVolSliderEl?.addEventListener('input', () => {
+  sound.ensure();
+  const pct = parseFloat(uiVolSliderEl.value);
+  keybinds.setUiVolume(Number.isFinite(pct) ? pct / 100 : 0.8);
+});
+uiVolSliderEl?.addEventListener('change', () => {
+  sound.playUiClick('confirm');
+});
+
+// 初回ユーザー操作で Web Audio を自動解禁し、タイトル画面からおもちゃ箱BGMを滑らかに開始
+const _unlockAudioOnce = () => {
+  sound.ensure();
+};
+window.addEventListener('pointerdown', _unlockAudioOnce, { once: true, passive: true });
+window.addEventListener('keydown', _unlockAudioOnce, { once: true, passive: true });
 
 // メニュー共通：ホバー音＆クリック音（イベント委任で全ボタンを統一）
 const menuOverlayEl = document.getElementById('menu-overlay');
@@ -1973,6 +2045,9 @@ function animate() {
     if (loadoutState.active) {
       weaponPreview.update(realDt);
     }
+    sound.setBgmState({ mode: 'title', intensity: 0.25, paused: false });
+    sound.updateListener(camera);
+    sound.updateBgm(realDt);
     figEffects.update(realDt, arena.raycastMeshes);
     hud.update(realDt);
     renderer.render(scene, camera);
@@ -1989,6 +2064,9 @@ function animate() {
   const introBlocking = matchIntro.active && matchIntro.phase !== 'go';
   if (!state.paused && !state.matchOver && introBlocking) {
     updateMatchIntro(realDt);
+    sound.setBgmState({ mode: 'intro', intensity: 0.3, paused: false });
+    sound.updateListener(camera);
+    sound.updateBgm(realDt);
     playerFigure.updateAnimation({ dt: realDt });
     enemyFigure.updateAnimation({ dt: realDt });
     figEffects.update(realDt, arena.raycastMeshes);
@@ -2048,20 +2126,20 @@ function animate() {
         if (state.mode === 'npc') {
           npc.reset(getSafeSpawn(true));
           figEffects.spawnSpawnRing(npc.footPos, npc.up, state.enemyColor.hex);
-          sound.playSpawnPop(npc.footPos.distanceTo(camera.position));
+          sound.playSpawnPop(npc.footPos.distanceTo(camera.position), npc.footPos);
         } else if (state.mode === 'practice') {
           state.practiceEnemyHp = PLAYER_CFG.MAX_HP;
           enemyFigure.clearPaint();
           enemyFigure.setVisible(true);
           enemyFigure.triggerSpawn();
           figEffects.spawnSpawnRing(enemyFigure.root.position, new THREE.Vector3(0, 1, 0), state.enemyColor.hex);
-          sound.playSpawnPop(enemyFigure.root.position.distanceTo(camera.position));
+          sound.playSpawnPop(enemyFigure.root.position.distanceTo(camera.position), enemyFigure.root.position);
         }
       }
     }
 
     // プレイヤー更新（物理は physicsDt、カメラ・ビューモデル演出は visualDt、シェイク減衰は realDt）
-    player.update(physicsDt, arena.colliders, arena.raycastMeshes, visualDt, realDt);
+    player.update(physicsDt, arena.colliders, arena.raycastMeshes, visualDt, realDt, arena.stageId);
     syncPlayerFigure(visualDt);
     hud.setGravity(player.up, player.gravityCooldown, PLAYER_CFG.GRAVITY_COOLDOWN, player.alive);
     hud.setDodge(player.dodgeCooldown, 1.4, player.alive);
@@ -2139,9 +2217,49 @@ function animate() {
         dodgeDirX: remote.dodgeX,
         dodgeDirZ: remote.dodgeZ,
         dt: visualDt,
-        onLand: () => figEffects.spawnMagnetLanding(enemyFigure.root.position, remote.up),
+        onLand: () => {
+          figEffects.spawnMagnetLanding(enemyFigure.root.position, remote.up);
+          sound.playMagnetLand(enemyFigure.root.position);
+        },
       });
       enemyFigure.root.updateMatrixWorld(true);
+
+      // オンライン相手の足音（既存 state メッセージから導出・HRTF 立体音響）
+      const remSpeed = Math.hypot(remote.velF, remote.velR);
+      if (remote.alive && remote.hasData && remote.grounded && remote.dodge <= 0.05 && remSpeed > 0.65) {
+        const stance = remote.crouch
+          ? 'crouch'
+          : remSpeed > PLAYER_CFG.WALK_SPEED * 1.15
+            ? 'sprint'
+            : 'walk';
+        const baseInterval =
+          stance === 'sprint'
+            ? AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_SPRINT
+            : stance === 'crouch'
+              ? AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_CROUCH
+              : AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_WALK;
+        const refSpeed =
+          stance === 'sprint'
+            ? PLAYER_CFG.SPRINT_SPEED
+            : stance === 'crouch'
+              ? PLAYER_CFG.CROUCH_SPEED
+              : PLAYER_CFG.WALK_SPEED;
+        const pace = THREE.MathUtils.clamp(remSpeed / Math.max(1, refSpeed), 0.55, 1.35);
+        remote.stepTimer -= realDt * pace;
+        if (remote.stepTimer <= 0) {
+          const material = detectStandingMaterial(
+            enemyFigure.root.position,
+            remote.up,
+            PLAYER_CFG.RADIUS,
+            arena.colliders,
+            arena.stageId
+          );
+          sound.playFootstep({ material, stance, position: enemyFigure.root.position, isEnemy: true });
+          remote.stepTimer = baseInterval;
+        }
+      } else {
+        remote.stepTimer = Math.min(remote.stepTimer, 0.08);
+      }
 
       state.netSendAccum += realDt;
       if (state.netSendAccum >= 1 / 30 && net.connected) {
@@ -2345,6 +2463,19 @@ function animate() {
   // 低HP演出（HP 35%以下で補色ビネット＋心音＋ローパス。回復/死亡/ポーズ/リザルト時は自動復帰）
   const lowHp = hud.setLowHpState(player.hp, player.alive, !state.paused && !state.matchOver);
   sound.updateLowHpAudio(realDt, lowHp.active, lowHp.intensity);
+
+  // BGM 動的状態更新（戦闘テンション・ポーズ中ローパス・リザルト遷移）＆ 立体音響リスナー同期
+  if (state.matchOver) {
+    sound.setBgmState({ mode: 'result', intensity: 0.2, paused: false });
+  } else {
+    sound.setBgmState({
+      mode: introBlocking ? 'intro' : 'battle',
+      intensity: computeBattleBgmIntensity(),
+      paused: state.paused,
+    });
+  }
+  sound.updateListener(camera);
+  sound.updateBgm(realDt);
 
   if (state.resultShowcaseActive) {
     state.resultTime += realDt;

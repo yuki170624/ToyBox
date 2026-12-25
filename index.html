@@ -669,7 +669,7 @@
             <div class="ctrl-item"><span class="ctrl-keys"><kbd>左クリック</kbd></span><span>射撃</span></div>
             <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="weapon1">1</kbd>〜<kbd data-bind-label="weapon3">3</kbd></span><span>3武器切替</span></div>
           </div>
-          <button id="btn-open-settings" type="button" class="btn btn-ghost btn-keybind-trigger">⚙ キー・感度設定</button>
+          <button id="btn-open-settings" type="button" class="btn btn-ghost btn-keybind-trigger">⚙ 設定（キー・感度・音量）</button>
         </div>
       </div>
 
@@ -788,20 +788,20 @@
         </div>
         <div class="pause-actions">
           <button id="btn-resume-game" class="btn primary">ゲームに戻る</button>
-          <button id="btn-pause-settings" class="btn btn-ghost">⚙ キー・感度設定</button>
+          <button id="btn-pause-settings" class="btn btn-ghost">⚙ 設定（キー・感度・音量）</button>
           <button id="btn-restart-match" class="btn btn-accent">最初からリマッチ</button>
           <button id="btn-back-title" class="btn btn-ghost">タイトル画面へ戻る</button>
         </div>
       </div>
 
-      <!-- キー配置・マウス感度カスタマイズ画面 -->
+      <!-- キー配置・マウス感度・サウンド音量カスタマイズ画面 -->
       <div id="menu-settings" class="menu-section hidden">
         <div class="section-head">
-          <span class="section-label">CONTROLS &amp; SENSITIVITY</span>
-          <span class="section-pill">自動保存・マウスサイドボタン対応</span>
+          <span class="section-label">CONTROLS &amp; AUDIO</span>
+          <span class="section-pill">自動保存・立体音響対応</span>
         </div>
 
-        <!-- マウス感度スライダー -->
+        <!-- マウス感度・表示スライダー -->
         <div class="sens-panel">
           <div class="sens-row">
             <div class="sens-label-row">
@@ -830,6 +830,31 @@
               <span id="hud-scale-value" class="sens-val">100%</span>
             </div>
             <input id="hud-scale-slider" class="toy-slider" type="range" min="75" max="125" step="5" value="100" />
+          </div>
+        </div>
+
+        <!-- 3バス音量ミキサー（BGM / 効果音 / UI音） -->
+        <div class="audio-mixer-panel" aria-label="サウンド音量設定">
+          <div class="sens-row">
+            <div class="sens-label-row">
+              <span class="sens-name">BGM 音量</span>
+              <span id="bgm-vol-value" class="sens-val">65%</span>
+            </div>
+            <input id="bgm-vol-slider" class="toy-slider slider-bgm" type="range" min="0" max="100" step="5" value="65" />
+          </div>
+          <div class="sens-row">
+            <div class="sens-label-row">
+              <span class="sens-name">効果音（SFX）</span>
+              <span id="sfx-vol-value" class="sens-val">85%</span>
+            </div>
+            <input id="sfx-vol-slider" class="toy-slider slider-sfx" type="range" min="0" max="100" step="5" value="85" />
+          </div>
+          <div class="sens-row">
+            <div class="sens-label-row">
+              <span class="sens-name">UI 操作音</span>
+              <span id="ui-vol-value" class="sens-val">80%</span>
+            </div>
+            <input id="ui-vol-slider" class="toy-slider slider-ui" type="range" min="0" max="100" step="5" value="80" />
           </div>
         </div>
 

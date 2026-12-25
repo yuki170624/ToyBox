@@ -6,8 +6,9 @@ import {
   snapToCardinalNormal,
   getWorldNormal,
   simulateBounceShot,
+  detectStandingMaterial,
 } from './physics.js';
-import { sound } from './audio.js';
+import { sound, AUDIO_VFX_CFG } from './audio.js';
 import { computeWeaponShotDirections } from './weapons.js';
 
 const _ray = new THREE.Raycaster();
@@ -79,6 +80,7 @@ export class NpcFighter {
     this.dodgeDirWorld = new THREE.Vector3();
     this.dodgeDirX = 0;
     this.dodgeDirZ = 0;
+    this._footstepTimer = 0.12;
   }
 
   setGameRule(rule) {
@@ -114,6 +116,7 @@ export class NpcFighter {
     this.dodgeCooldown = 0;
     this.dodgeDirX = 0;
     this.dodgeDirZ = 0;
+    this._footstepTimer = 0.12;
     this.cachedShotDir = null;
     this.rollLoadout();
     this.weaponIndex = this.loadoutIndices[0] ?? 0;
@@ -169,7 +172,7 @@ export class NpcFighter {
       .normalize();
     this.dodgeTimer = 0.28;
     this.dodgeCooldown = this.diffKey === 'hard' ? 1.8 : this.diffKey === 'normal' ? 2.6 : 3.8;
-    sound.playDodge(10);
+    sound.playDodge(10, this.footPos);
   }
 
   getEyePosition(out = new THREE.Vector3()) {
@@ -389,7 +392,7 @@ export class NpcFighter {
       this.noShotStreak = 0;
 
       this.figure.triggerGravityFlip(Math.random() < 0.5 ? 'front' : 'side', this.strafeDir);
-      sound.playGravityShift();
+      sound.playGravityShift(this.footPos);
       if (onGravityShift) onGravityShift(this.footPos, newUp);
       return true;
     }
@@ -578,7 +581,45 @@ export class NpcFighter {
     );
 
     if (this.grounded && !prevGrounded) {
+      sound.playMagnetLand(this.footPos);
       if (onLand) onLand(this.footPos, this.up);
+    }
+
+    // NPC足音（HRTF立体音響＋6方向床材質判定で相手の位置が音から分かる）
+    const npcHorizSpeed = horizVel.length();
+    if (this.grounded && this.dodgeTimer <= 0 && npcHorizSpeed > 0.65) {
+      const stance = this.crouching
+        ? 'crouch'
+        : npcHorizSpeed > PLAYER_CFG.WALK_SPEED * 1.15
+          ? 'sprint'
+          : 'walk';
+      const baseInterval =
+        stance === 'sprint'
+          ? AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_SPRINT
+          : stance === 'crouch'
+            ? AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_CROUCH
+            : AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_WALK;
+      const refSpeed =
+        stance === 'sprint'
+          ? PLAYER_CFG.SPRINT_SPEED
+          : stance === 'crouch'
+            ? PLAYER_CFG.CROUCH_SPEED
+            : PLAYER_CFG.WALK_SPEED;
+      const pace = THREE.MathUtils.clamp(npcHorizSpeed / Math.max(1, refSpeed), 0.55, 1.35);
+      this._footstepTimer -= dt * pace;
+      if (this._footstepTimer <= 0) {
+        const material = detectStandingMaterial(
+          this.footPos,
+          this.up,
+          PLAYER_CFG.RADIUS,
+          arena.colliders,
+          arena.stageId
+        );
+        sound.playFootstep({ material, stance, position: this.footPos, isEnemy: true });
+        this._footstepTimer = baseInterval;
+      }
+    } else {
+      this._footstepTimer = Math.min(this._footstepTimer, 0.08);
     }
 
     // フィギュア姿勢とプロシージャルアニメーション更新
@@ -616,7 +657,7 @@ export class NpcFighter {
       const cdMult = this._isPaintingShot ? this.cfg.fireCooldownMult * 1.15 : this.cfg.fireCooldownMult;
       this.fireCooldown = wCfg.fireRate * cdMult;
 
-      sound.playShoot(wCfg.id, distToPlayer);
+      sound.playShoot(wCfg.id, distToPlayer, muzzle);
       if (onShoot) {
         onShoot({ shots, origin: muzzle, dir: fireDir, weaponId: wCfg.id });
       }

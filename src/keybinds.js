@@ -6,6 +6,9 @@ export const DEFAULT_SETTINGS = {
   adsSensitivity: 0.45,
   cameraShake: 1.0,
   hudScale: 1.0,
+  bgmVolume: 0.65,
+  sfxVolume: 0.85,
+  uiVolume: 0.8,
 };
 
 export const DEFAULT_KEYBINDS = {
@@ -102,6 +105,15 @@ export class KeybindManager {
           if (typeof parsedSet.hudScale === 'number' && Number.isFinite(parsedSet.hudScale)) {
             this.settings.hudScale = Math.min(1.25, Math.max(0.75, parsedSet.hudScale));
           }
+          if (typeof parsedSet.bgmVolume === 'number' && Number.isFinite(parsedSet.bgmVolume)) {
+            this.settings.bgmVolume = Math.min(1.0, Math.max(0.0, parsedSet.bgmVolume));
+          }
+          if (typeof parsedSet.sfxVolume === 'number' && Number.isFinite(parsedSet.sfxVolume)) {
+            this.settings.sfxVolume = Math.min(1.0, Math.max(0.0, parsedSet.sfxVolume));
+          }
+          if (typeof parsedSet.uiVolume === 'number' && Number.isFinite(parsedSet.uiVolume)) {
+            this.settings.uiVolume = Math.min(1.0, Math.max(0.0, parsedSet.uiVolume));
+          }
         }
       }
     } catch {
@@ -160,6 +172,42 @@ export class KeybindManager {
     const raw = Number(val);
     const n = Number.isFinite(raw) ? Math.min(1.25, Math.max(0.75, raw)) : 1.0;
     this.settings.hudScale = Math.round(n * 100) / 100;
+    this.save();
+    this._emit();
+  }
+
+  getBgmVolume() {
+    return this.settings.bgmVolume;
+  }
+
+  setBgmVolume(val) {
+    const raw = Number(val);
+    const n = Number.isFinite(raw) ? Math.min(1.0, Math.max(0.0, raw)) : DEFAULT_SETTINGS.bgmVolume;
+    this.settings.bgmVolume = Math.round(n * 100) / 100;
+    this.save();
+    this._emit();
+  }
+
+  getSfxVolume() {
+    return this.settings.sfxVolume;
+  }
+
+  setSfxVolume(val) {
+    const raw = Number(val);
+    const n = Number.isFinite(raw) ? Math.min(1.0, Math.max(0.0, raw)) : DEFAULT_SETTINGS.sfxVolume;
+    this.settings.sfxVolume = Math.round(n * 100) / 100;
+    this.save();
+    this._emit();
+  }
+
+  getUiVolume() {
+    return this.settings.uiVolume;
+  }
+
+  setUiVolume(val) {
+    const raw = Number(val);
+    const n = Number.isFinite(raw) ? Math.min(1.0, Math.max(0.0, raw)) : DEFAULT_SETTINGS.uiVolume;
+    this.settings.uiVolume = Math.round(n * 100) / 100;
     this.save();
     this._emit();
   }

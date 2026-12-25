@@ -1005,7 +1005,7 @@ export class ProjectileManager {
           const hitGravDir = targetInfo?.up ? _hitGravDir.copy(targetInfo.up).negate() : defaultGravityDir;
 
           if (p.bounces === 0) {
-            sound.playPlasticDeflect(distToListener);
+            sound.playPlasticDeflect(distToListener, hit.point);
             this.spawnBounceRing(hit.point, hit.normal, p.inkColor, 1.8, 0.7, 0.2);
             if (onHit) {
               onHit({
@@ -1033,7 +1033,7 @@ export class ProjectileManager {
               dmg = 999;
             }
 
-            sound.playPaintSplat(distToListener);
+            sound.playPaintSplat(distToListener, hit.point);
             this.spawnPaintSplash(hit.point, hit.normal, p.inkColor, 18 + Math.min(p.bounces, 3) * 3, 6.8, hitGravDir);
             this.spawnBounceRing(hit.point, hit.normal, p.inkColor, 3.2 + Math.min(p.bounces, 3) * 0.45);
             if (p.bounces >= 2 || hb.zone === 'head') {
@@ -1086,7 +1086,7 @@ export class ProjectileManager {
 
         const isBubble = p.projectileType === 'bubble';
         if (p.bounces >= p.weapon.maxBounces) {
-          sound.playPaintSplat(distToListener);
+          sound.playPaintSplat(distToListener, hit.point);
           this.spawnPaintSplash(hit.point, hit.normal, p.inkColor, isBubble ? 22 : 12, isBubble ? 7.2 : 5.0, defaultGravityDir);
           this.spawnBounceRing(hit.point, hit.normal, p.inkColor, isBubble ? 4.8 : 2.5);
           this._trySplashDamage(p, hit.point, hit.normal, targetInfo, onHit);
@@ -1104,7 +1104,7 @@ export class ProjectileManager {
         p.speed = p.weapon.projectileSpeed * (isBubble ? (0.95 + Math.min(p.bounces, 3) * 0.1) : newStyle.speedMult);
         p.mat.emissiveIntensity = 0.45 + Math.min(p.bounces, 3) * 0.32;
 
-        sound.playBounce(p.bounces, distToListener);
+        sound.playBounce(p.bounces, distToListener, hit.point);
         this._spawnEscalatedBounceVfx(hit.point, hit.normal, p.bounces, p.inkColor, isBubble, defaultGravityDir);
 
         p.dir.reflect(hit.normal).normalize();

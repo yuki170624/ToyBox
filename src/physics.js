@@ -6,6 +6,8 @@ _raycaster.layers.enableAll();
 const _tmpVec = new THREE.Vector3();
 const _tmpNormal = new THREE.Vector3();
 const _normalMatrix = new THREE.Matrix3();
+const _matProbeCenter = new THREE.Vector3();
+const _matProbeHalf = new THREE.Vector3();
 
 /**
  * ワールド法線ベクトルを取得
@@ -128,6 +130,77 @@ export function moveWithCollisions(footPos, velocity, up, height, radius, dt, co
 
   footPos.copy(center).addScaledVector(up, -height * 0.5);
   return grounded;
+}
+
+/**
+ * サーフェス名から足音用の材質カテゴリを分類
+ * @returns {'wood' | 'rug' | 'plastic' | 'book' | 'mirror'}
+ */
+export function classifySurfaceMaterial(label = '') {
+  const s = String(label || '').toUpperCase();
+  if (!s) return 'wood';
+  if (s.includes('MIRROR')) return 'mirror';
+  if (s.includes('CLOUD') || s.includes('RUG')) return 'rug';
+  if (s.includes('BOOK') || s.includes('GAME BOX') || s.includes('GAME STAGE')) return 'book';
+  if (s.includes('WALL') || s.includes('CEILING')) return 'book';
+  if (s.includes('WOOD') || s.includes('FLOOR') || s.includes('CASTLE BRIDGE') || s.includes('HIGH BEAM')) return 'wood';
+  return 'plastic';
+}
+
+/**
+ * 6方向重力対応：足元（-up方向）の接触コライダーから床材質を判定する（new ゼロ）
+ * @returns {'wood' | 'rug' | 'plastic' | 'book' | 'mirror'}
+ */
+export function detectStandingMaterial(footPos, up, radius, colliders, stageId = 'dreamland') {
+  if (!footPos || !up || !colliders) return 'wood';
+
+  // TOYBOX ROOM 中央ラグ（PlaneGeometry: 18x14、y=0.02）上の歩行を優先判定
+  if (
+    stageId === 'toybox' &&
+    up.y > 0.7 &&
+    footPos.y < 0.16 &&
+    Math.abs(footPos.x) <= 9.0 &&
+    Math.abs(footPos.z) <= 7.0
+  ) {
+    return 'rug';
+  }
+
+  // 足元から重力方向（-up）へ 0.14u 潜り込ませた薄いプローブAABBで接触オブジェクトを検出
+  _matProbeCenter.copy(footPos).addScaledVector(up, -0.1);
+  const r = Math.max(0.18, radius * 0.78);
+  const h = 0.18;
+  _matProbeHalf.set(
+    Math.abs(up.x) > 0.5 ? h : r,
+    Math.abs(up.y) > 0.5 ? h : r,
+    Math.abs(up.z) > 0.5 ? h : r
+  );
+
+  const minX = _matProbeCenter.x - _matProbeHalf.x;
+  const maxX = _matProbeCenter.x + _matProbeHalf.x;
+  const minY = _matProbeCenter.y - _matProbeHalf.y;
+  const maxY = _matProbeCenter.y + _matProbeHalf.y;
+  const minZ = _matProbeCenter.z - _matProbeHalf.z;
+  const maxZ = _matProbeCenter.z + _matProbeHalf.z;
+
+  let fallbackLabel = '';
+  for (let i = 0; i < colliders.length; i++) {
+    const col = colliders[i];
+    const b = col.box;
+    if (
+      maxX > b.min.x && minX < b.max.x &&
+      maxY > b.min.y && minY < b.max.y &&
+      maxZ > b.min.z && minZ < b.max.z
+    ) {
+      const lbl = col.label || '';
+      const upper = lbl.toUpperCase();
+      // 外殻（床・壁・天井）より積み木・本・ブロック等の上面を優先
+      if (upper !== 'FLOOR' && upper !== 'CEILING' && !upper.endsWith('WALL')) {
+        return classifySurfaceMaterial(lbl);
+      }
+      if (!fallbackLabel) fallbackLabel = lbl;
+    }
+  }
+  return classifySurfaceMaterial(fallbackLabel || 'FLOOR');
 }
 
 /**

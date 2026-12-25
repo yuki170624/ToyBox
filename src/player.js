@@ -5,9 +5,10 @@ import {
   canStandUp,
   snapToCardinalNormal,
   getWorldNormal,
+  detectStandingMaterial,
 } from './physics.js';
 import { buildToyGunMesh, computeWeaponShotDirections } from './weapons.js';
-import { sound } from './audio.js';
+import { sound, AUDIO_VFX_CFG } from './audio.js';
 import { keybinds } from './keybinds.js';
 import {
   JUICE_CFG,
@@ -132,6 +133,7 @@ export class PlayerController {
 
     this.localVelF = 0;
     this.localVelR = 0;
+    this._footstepTimer = 0.08;
 
     // 入力状態
     this.keys = new Set();
@@ -339,6 +341,7 @@ export class PlayerController {
     this.dodgeDirZ = 0;
     this.localVelF = 0;
     this.localVelR = 0;
+    this._footstepTimer = 0.08;
     this.fireCooldown = 0;
     this._pendingGravityTrigger = false;
     this._pendingDodge = false;
@@ -841,7 +844,7 @@ export class PlayerController {
     this.syncCamera(visualDt, realDt);
   }
 
-  update(dt, colliders, arenaMeshes, visualDt = dt, realDt = dt) {
+  update(dt, colliders, arenaMeshes, visualDt = dt, realDt = dt, stageId = 'dreamland') {
     const activeW = this.getWeapon();
     if (this.gravityCooldown > 0) {
       // TOY PISTOL 固有能力 MAGNET QUICK 等：重力クール回復倍率
@@ -1031,6 +1034,33 @@ export class PlayerController {
     // ローカル移動速度を記録（アニメーション＆オンライン同期用）
     this.localVelF = horizVel.dot(forward);
     this.localVelR = horizVel.dot(right);
+
+    // 足音（歩き / 走り / しゃがみで間隔と音量を変え、6方向重力下の床材質で音色を変更）
+    const horizSpeed = horizVel.length();
+    if (this.grounded && this.dodgeTimer <= 0 && horizSpeed > 0.65) {
+      const stance = this.crouching ? 'crouch' : (this.sprinting ? 'sprint' : 'walk');
+      const baseInterval =
+        stance === 'sprint'
+          ? AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_SPRINT
+          : stance === 'crouch'
+            ? AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_CROUCH
+            : AUDIO_VFX_CFG.FOOTSTEP_INTERVAL_WALK;
+      const refSpeed =
+        stance === 'sprint'
+          ? PLAYER_CFG.SPRINT_SPEED
+          : stance === 'crouch'
+            ? PLAYER_CFG.CROUCH_SPEED
+            : PLAYER_CFG.WALK_SPEED;
+      const pace = THREE.MathUtils.clamp(horizSpeed / Math.max(1, refSpeed), 0.55, 1.35);
+      this._footstepTimer -= dt * pace;
+      if (this._footstepTimer <= 0) {
+        const material = detectStandingMaterial(this.footPos, this.up, PLAYER_CFG.RADIUS, colliders, stageId);
+        sound.playFootstep({ material, stance, position: null, isEnemy: false });
+        this._footstepTimer = baseInterval;
+      }
+    } else {
+      this._footstepTimer = Math.min(this._footstepTimer, 0.08);
+    }
 
     // ADS（SR右クリック）の進行度更新：銃を中央へ寄せてからスコープへ移行
     const canZoom = Boolean(wCfg.zoomFov) && this._switchState === 'idle';
