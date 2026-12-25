@@ -20,11 +20,11 @@ export const HUD_VFX_CFG = {
   LOW_HP_PULSE_MIN: 0.28,
   LOW_HP_PULSE_MAX: 0.66,
 
-  KILL_SAT_BOOST: 1.15,        // キル時の一瞬の彩度アップ量（ピーク時 saturate(2.15)）
-  KILL_CONTRAST_BOOST: 0.12,   // キル時の軽いコントラスト強調（白背景でも鮮やかに映える）
-  KILL_BRIGHTNESS_BOOST: 0.08, // キル時の一瞬の明るさポップ
-  KILL_SAT_HOLD: 0.13,         // ヒットストップ直後までピークを維持する時間（秒）
-  KILL_SAT_DURATION: 0.58,     // 彩度アップ全体の長さ（秒）
+  KILL_SAT_BOOST: 2.6,         // キル時の一瞬の彩度アップ量（ピーク時 saturate(3.60)）
+  KILL_CONTRAST_BOOST: 0.22,   // キル時のコントラスト強調（淡いパステルを濃くビビッドに際立たせる）
+  KILL_BRIGHTNESS_BOOST: 0.04, // 白飛びを避けつつわずかに明るく抜ける補正
+  KILL_SAT_HOLD: 0.20,         // ピークの鮮やかさをしっかり維持する時間（秒）
+  KILL_SAT_DURATION: 0.72,     // 彩度アップ全体の長さ（秒）
 };
 
 const _proj = new THREE.Vector3();
