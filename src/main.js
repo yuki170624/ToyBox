@@ -38,14 +38,14 @@ export const MATCH_INTRO_CFG = {
 
 const STAGE_SHOWCASE_CFG = {
   dreamland: {
-    // タイトル背景：メニューパネルの左右両脇に2体が大きく映るフロント・ジオラマ配置
-    titlePPos: [-4.5, 2.21, 5.1],
+    // タイトル背景：メニューパネルの左右両脇に2体が対称に大きく映るフロント・ジオラマ配置
+    titlePPos: [-4.8, 2.21, 5.1],
     titlePYaw: -Math.PI * 0.80,   // 正面(-Z)をカメラ(+Z)寄り中央向きに
-    titleEPos: [4.5, 2.21, 5.1],
+    titleEPos: [4.8, 2.21, 5.1],
     titleEYaw: Math.PI * 0.80,
-    titleCamCenter: [0, 3.05, 5.1],
-    titleCamRadius: 9.2,
-    titleCamHeight: 4.15,
+    titleCamCenter: [0, 3.15, 5.1],
+    titleCamRadius: 10.7,
+    titleCamHeight: 4.85,
     // リザルト画面：画面上半分のど真ん中に2体が正面向きで大きく映る構図
     resultPPos: [-1.55, 2.21, 5.1],
     resultPYaw: -Math.PI * 0.90,
@@ -55,13 +55,13 @@ const STAGE_SHOWCASE_CFG = {
     resultCamBase: [0, 3.48, 9.75],
   },
   toybox: {
-    titlePPos: [-3.15, 0.03, 5.5],
+    titlePPos: [-3.35, 0.03, 5.5],
     titlePYaw: -Math.PI * 0.80,
-    titleEPos: [3.15, 0.03, 5.5],
+    titleEPos: [3.35, 0.03, 5.5],
     titleEYaw: Math.PI * 0.80,
-    titleCamCenter: [0, 1.15, 5.5],
-    titleCamRadius: 7.4,
-    titleCamHeight: 2.55,
+    titleCamCenter: [0, 1.25, 5.5],
+    titleCamRadius: 8.2,
+    titleCamHeight: 2.95,
     resultPPos: [-1.45, 0.03, 5.5],
     resultPYaw: -Math.PI * 0.90,
     resultEPos: [1.45, 0.03, 5.5],
@@ -237,6 +237,11 @@ function getShowcaseCfg() {
 function stageTitleDiorama() {
   const cfg = getShowcaseCfg();
   state.resultShowcaseActive = false;
+  // タイトル画面では一人称の手持ちビューモデル・弾道ガイドを確実に非表示
+  player.vmRoot.visible = false;
+  if (player.bounceGuideLine) player.bounceGuideLine.visible = false;
+  if (player.bounceGuideRing) player.bounceGuideRing.visible = false;
+
   playerFigure.setLayer(0);
   playerFigure.setVisible(true);
   playerFigure.clearPaint();
@@ -1950,14 +1955,15 @@ function animate() {
 
   if (state.mode === 'title') {
     hitStop.reset();
+    if (player.vmRoot.visible) player.vmRoot.visible = false;
     const cfg = getShowcaseCfg();
-    // メニューパネルの左右両脇に2体の人形がはっきり映りつつ、背景のおもちゃアリーナをゆったり周回スイープ
-    const sweepSpeed = prefersReducedMotion() ? 0.08 : 0.26;
-    const sweepAngle = Math.sin(elapsed * sweepSpeed) * 0.26;
+    // メニューパネルの左右両脇に2体の人形が対称に映りつつ、背景のおもちゃアリーナをゆったりスイープ
+    const sweepSpeed = prefersReducedMotion() ? 0.08 : 0.24;
+    const sweepAngle = Math.sin(elapsed * sweepSpeed) * 0.14;
     const r = cfg.titleCamRadius;
     camera.position.set(
       cfg.titleCamCenter[0] + Math.sin(sweepAngle) * r,
-      cfg.titleCamHeight + Math.sin(elapsed * 0.35) * 0.28,
+      cfg.titleCamHeight + Math.sin(elapsed * 0.35) * 0.25,
       cfg.titleCamCenter[2] + Math.cos(sweepAngle) * r
     );
     camera.lookAt(cfg.titleCamCenter[0], cfg.titleCamCenter[1], cfg.titleCamCenter[2]);
