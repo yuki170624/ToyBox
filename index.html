@@ -262,9 +262,20 @@
   <div id="gravity-flash" aria-hidden="true"></div>
   <div id="low-hp-vignette" aria-hidden="true"></div>
 
-  <!-- 試合開始演出オーバーレイ（VSカード → 視点寄せ → 3・2・1・GO!） -->
+  <!-- 試合開始演出オーバーレイ（2秒フライスルー → VSカード → 視点寄せ → 3・2・1・GO!） -->
   <div id="intro-overlay" class="hidden" aria-hidden="true">
     <div id="intro-go-flash"></div>
+    <div id="intro-flythrough" class="hidden">
+      <div class="intro-fly-plate">
+        <span class="intro-fly-tag">STAGE TOUR</span>
+        <span id="intro-fly-stage" class="intro-fly-stage">DREAM TOYLAND</span>
+        <span id="intro-fly-sub" class="intro-fly-sub">TURF WAR // 90s</span>
+        <div class="intro-fly-track"><div id="intro-fly-bar" class="intro-fly-bar"></div></div>
+      </div>
+      <div id="intro-fly-skip" class="intro-fly-skip">
+        <kbd>SPACE</kbd> / <kbd>CLICK</kbd> でスキップ
+      </div>
+    </div>
     <div id="intro-vs-card" class="hidden">
       <div class="intro-stage-head">
         <span id="intro-stage-name" class="intro-stage-name">DREAM TOYLAND</span>

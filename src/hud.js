@@ -134,6 +134,11 @@ export class HudManager {
     // 試合開始演出要素
     this.introOverlay = document.getElementById('intro-overlay');
     this.introGoFlash = document.getElementById('intro-go-flash');
+    this.introFlythrough = document.getElementById('intro-flythrough');
+    this.introFlyStage = document.getElementById('intro-fly-stage');
+    this.introFlySub = document.getElementById('intro-fly-sub');
+    this.introFlyBar = document.getElementById('intro-fly-bar');
+    this.introFlySkip = document.getElementById('intro-fly-skip');
     this.introVsCard = document.getElementById('intro-vs-card');
     this.introStageName = document.getElementById('intro-stage-name');
     this.introRulePill = document.getElementById('intro-rule-pill');
@@ -941,10 +946,42 @@ export class HudManager {
     this._killFeedItems.length = 0;
   }
 
-  // ===== 試合開始演出（VSカード / カウントダウン / GOフラッシュ） =====
+  // ===== 試合開始演出（2秒フライスルー / VSカード / カウントダウン / GOフラッシュ） =====
+  showIntroFlythrough({ stageName, subText, isOnline = false }) {
+    if (!this.introOverlay || !this.introFlythrough) return;
+    this.introOverlay.classList.remove('hidden');
+    if (this.introVsCard) {
+      this.introVsCard.classList.add('hidden');
+      this.introVsCard.classList.remove('is-exiting');
+    }
+    if (this.introCountdown) this.introCountdown.classList.add('hidden');
+    if (this.introGoFlash) this.introGoFlash.classList.remove('is-flashing');
+
+    if (this.introFlyStage) this.introFlyStage.textContent = stageName || 'DREAM TOYLAND';
+    if (this.introFlySub) this.introFlySub.textContent = subText || 'STAGE PREVIEW';
+    if (this.introFlyBar) this.introFlyBar.style.width = '0%';
+    if (this.introFlySkip) {
+      this.introFlySkip.innerHTML = isOnline
+        ? '<kbd>SPACE</kbd> / <kbd>CLICK</kbd> でVSカードへ（開始は同時同期）'
+        : '<kbd>SPACE</kbd> / <kbd>CLICK</kbd> でスキップ';
+    }
+    this.introFlythrough.classList.remove('hidden');
+  }
+
+  setIntroFlythroughProgress(progress) {
+    if (!this.introFlyBar) return;
+    const pct = Math.max(0, Math.min(1, progress)) * 100;
+    this.introFlyBar.style.width = `${pct.toFixed(1)}%`;
+  }
+
+  hideIntroFlythrough() {
+    if (this.introFlythrough) this.introFlythrough.classList.add('hidden');
+  }
+
   showIntroVsCard({ stageName, ruleText, playerName, playerCol, enemyName, enemyCol }) {
     if (!this.introOverlay || !this.introVsCard) return;
     this.introOverlay.classList.remove('hidden');
+    if (this.introFlythrough) this.introFlythrough.classList.add('hidden');
     if (this.introCountdown) this.introCountdown.classList.add('hidden');
     if (this.introGoFlash) this.introGoFlash.classList.remove('is-flashing');
 
@@ -995,6 +1032,7 @@ export class HudManager {
   }
 
   hideIntroOverlay() {
+    if (this.introFlythrough) this.introFlythrough.classList.add('hidden');
     if (this.introVsCard) {
       this.introVsCard.classList.add('hidden');
       this.introVsCard.classList.remove('is-exiting');

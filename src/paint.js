@@ -17,6 +17,16 @@ export const PAINT_VFX_CFG = {
   WALL_DRIP_LEN_RATIO: 0.44,
   CEILING_DROP_MAX: 24,        // 天井からのポタリ雫プール上限
   CEILING_DROP_GRAVITY: 14.5,
+
+  // P7: ペンキの乾き演出（着弾直後は強いツヤ clearcoat 1.0 → 5秒かけてしっとり落ち着く）
+  DRY_DURATION: 5.0,
+  WET_CLEARCOAT: 1.0,
+  DRY_CLEARCOAT: 0.34,
+  WET_CLEARCOAT_ROUGHNESS: 0.03,
+  DRY_CLEARCOAT_ROUGHNESS: 0.30,
+  WET_ROUGHNESS: 0.04,
+  DRY_ROUGHNESS: 0.24,
+  DRY_MAT_POOL_SIZE: 36,       // 乾きアニメ中のスプラッターに貸し出す一時マテリアルプール
 };
 
 const _planeGeo = new THREE.PlaneGeometry(1, 1);
@@ -37,6 +47,7 @@ const _mat4 = new THREE.Matrix4();
 const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _decalSize = new THREE.Vector3();
+const _localPos = new THREE.Vector3();
 
 let _sharedDripTex = null;
 function getDripTexture() {
@@ -103,13 +114,42 @@ export class ArenaPaintManager {
     this.group.name = 'ArenaPaintLayer';
     this.scene.add(this.group);
 
-    this.splats = [];          // { mesh, ownsGeo }
+    this.splats = [];          // { mesh, ownsGeo, dryMat, drySlot, dryTime }
     this._animSplats = [];     // 着弾展開アニメ中のスプラッターのみ管理（O(直近数個)）
+    this._dryingSplats = [];   // 5秒かけてツヤが落ち着く乾き中スプラッターのみ管理
     this.maxSplats = 950;      // 広大ナワバリバトル対応（共有平面＋キャッシュマテリアルで軽快）
     this._seq = 0;
     this._matCache = new Map();
     this._dripMatCache = new Map();
     this.paintScale = 1.0;
+
+    // 乾きアニメ専用の一時マテリアルプール（初期テクスチャをセットしてシェーダー再コンパイル＆毎フレーム new をゼロに）
+    const initTex = getPaintSplatVariant(0);
+    this._dryingMatPool = [];
+    for (let i = 0; i < PAINT_VFX_CFG.DRY_MAT_POOL_SIZE; i++) {
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: 0x72e8b7,
+        map: initTex.map,
+        normalMap: initTex.normalMap,
+        normalScale: new THREE.Vector2(1.5, 1.5),
+        transparent: true,
+        alphaTest: 0.05,
+        roughness: PAINT_VFX_CFG.WET_ROUGHNESS,
+        metalness: 0.02,
+        clearcoat: PAINT_VFX_CFG.WET_CLEARCOAT,
+        clearcoatRoughness: PAINT_VFX_CFG.WET_CLEARCOAT_ROUGHNESS,
+        reflectivity: 0.95,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      this._dryingMatPool.push({
+        inUse: false,
+        mat,
+        ownerRec: null,
+      });
+    }
 
     // 壁の垂れしずく管理
     this._wallDrips = [];
@@ -149,7 +189,10 @@ export class ArenaPaintManager {
     this.counts = { player: 0, enemy: 0 };
   }
 
-  _getWetPaintMat(colorHex, variantIdx) {
+  /**
+   * 乾き済み状態（5秒経過後の落ち着いたツヤ）の共有マテリアルキャッシュ
+   */
+  _getDryPaintMat(colorHex, variantIdx) {
     const key = `${colorHex}_${variantIdx % 4}`;
     let mat = this._matCache.get(key);
     if (!mat) {
@@ -161,11 +204,11 @@ export class ArenaPaintManager {
         normalScale: new THREE.Vector2(1.5, 1.5),
         transparent: true,
         alphaTest: 0.05,
-        roughness: 0.05,
+        roughness: PAINT_VFX_CFG.DRY_ROUGHNESS,
         metalness: 0.02,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        reflectivity: 0.95,
+        clearcoat: PAINT_VFX_CFG.DRY_CLEARCOAT,
+        clearcoatRoughness: PAINT_VFX_CFG.DRY_CLEARCOAT_ROUGHNESS,
+        reflectivity: 0.88,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -174,6 +217,60 @@ export class ArenaPaintManager {
       this._matCache.set(key, mat);
     }
     return mat;
+  }
+
+  /**
+   * 乾き中マテリアルをプールから貸し出し（満杯時は最も乾きが進んでいるスプラッターを乾き済み共有マテリアルへ移行）
+   */
+  _acquireDryingSlot(colorHex, variantIdx) {
+    let slot = null;
+    let oldestSlot = null;
+    let maxDryTime = -1;
+
+    for (let i = 0; i < this._dryingMatPool.length; i++) {
+      const cand = this._dryingMatPool[i];
+      if (!cand.inUse) {
+        slot = cand;
+        break;
+      }
+      const t = cand.ownerRec ? cand.ownerRec.dryTime : 999;
+      if (t > maxDryTime) {
+        maxDryTime = t;
+        oldestSlot = cand;
+      }
+    }
+
+    if (!slot) {
+      slot = oldestSlot || this._dryingMatPool[0];
+      if (slot.ownerRec) {
+        this._finishDrying(slot.ownerRec);
+      }
+    }
+
+    const { map, normalMap } = getPaintSplatVariant(variantIdx);
+    slot.inUse = true;
+    slot.ownerRec = null;
+    slot.mat.color.setHex(colorHex);
+    slot.mat.map = map;
+    slot.mat.normalMap = normalMap;
+    slot.mat.clearcoat = PAINT_VFX_CFG.WET_CLEARCOAT;
+    slot.mat.clearcoatRoughness = PAINT_VFX_CFG.WET_CLEARCOAT_ROUGHNESS;
+    slot.mat.roughness = PAINT_VFX_CFG.WET_ROUGHNESS;
+    return slot;
+  }
+
+  _finishDrying(rec) {
+    if (!rec) return;
+    if (rec.drySlot) {
+      rec.drySlot.inUse = false;
+      rec.drySlot.ownerRec = null;
+      rec.drySlot = null;
+    }
+    if (rec.mesh && rec.dryMat) {
+      rec.mesh.material = rec.dryMat;
+    }
+    const idx = this._dryingSplats.indexOf(rec);
+    if (idx !== -1) this._dryingSplats.splice(idx, 1);
   }
 
   _getDripMat(colorHex) {
@@ -358,10 +455,12 @@ export class ArenaPaintManager {
 
     this._seq += 1;
     const variantIdx = this._seq % 4;
-    const mat = this._getWetPaintMat(colorHex, variantIdx);
+    const dryMat = this._getDryPaintMat(colorHex, variantIdx);
+    const drySlot = this._acquireDryingSlot(colorHex, variantIdx);
+    const mat = drySlot.mat;
     const size = diameter * this.paintScale * (0.9 + Math.random() * 0.24);
 
-    // 塗り面積グリッド更新（上書き対応）
+    // 塗り面積グリッド更新（上書き対応・乾き演出は面積計測に一切影響させない）
     this._recordSurfaceCells(point, normal, size, ownerId);
 
     const surfaceName = hitObject?.userData?.surfaceName || '';
@@ -369,6 +468,10 @@ export class ArenaPaintManager {
       surfaceName === 'FLOOR' ||
       surfaceName === 'CEILING' ||
       surfaceName.endsWith('WALL');
+    const dynamicParent =
+      hitObject?.userData?.isDynamicPlatform && hitObject.userData.dynamicParent
+        ? hitObject.userData.dynamicParent
+        : null;
 
     let mesh = null;
     let ownsGeo = false;
@@ -378,7 +481,7 @@ export class ArenaPaintManager {
     const anchorPos = _anchorPos.copy(point);
 
     if (!isRoomShell && hitObject && hitObject.isMesh) {
-      // 積み木・プラスチックブロック・本・箱・鏡などには DecalGeometry で角まで綺麗に回り込ませる
+      // 積み木・プラスチックブロック・本・箱・鏡・浮遊雲などには DecalGeometry で角まで綺麗に回り込ませる
       try {
         _dummy.position.copy(point);
         _dummy.lookAt(point.x + normal.x, point.y + normal.y, point.z + normal.z);
@@ -438,7 +541,17 @@ export class ArenaPaintManager {
     mesh.scale.set(baseScaleX * s0, baseScaleY * s0, ownsGeo ? baseScaleZ * s0 : 1);
     mesh.renderOrder = 2 + (this._seq % 10000);
     mesh.receiveShadow = true;
-    this.group.add(mesh);
+    mesh.userData.isPaintDecal = true;
+
+    if (dynamicParent) {
+      // 上下浮遊する雲足場へ塗ったペンキは、雲と一緒にズレずに上下追従させる
+      _localPos.copy(mesh.position);
+      dynamicParent.worldToLocal(_localPos);
+      mesh.position.copy(_localPos);
+      dynamicParent.add(mesh);
+    } else {
+      this.group.add(mesh);
+    }
 
     const splatRec = {
       mesh,
@@ -447,13 +560,17 @@ export class ArenaPaintManager {
       baseScaleY,
       baseScaleZ,
       animTime: 0,
+      dryMat,
+      drySlot,
+      dryTime: 0,
     };
+    drySlot.ownerRec = splatRec;
     this.splats.push(splatRec);
     this._animSplats.push(splatRec);
+    this._dryingSplats.push(splatRec);
 
-    // 大きい着弾のみ、壁・天井でわずかに垂れる演出を追加（床には垂れを出さない）
-    // 壁垂れは部屋の壁面で長めに、積み木等の側面は宙に浮かないよう控えめに制限
-    if (size >= PAINT_VFX_CFG.DRIP_MIN_SIZE) {
+    // 大きい着弾のみ、壁・天井でわずかに垂れる演出を追加（床や浮遊雲には垂れを出さない）
+    if (size >= PAINT_VFX_CFG.DRIP_MIN_SIZE && !dynamicParent) {
       if (Math.abs(normal.y) < 0.7) {
         this._spawnWallDrip(anchorPos, normal, isRoomShell ? size : size * 0.55, colorHex, mesh.renderOrder);
       } else if (normal.y < -0.7) {
@@ -464,7 +581,8 @@ export class ArenaPaintManager {
     // 上限を超えたら最も古いスプラッター表示を削除（塗り面積セル自体は正確に保持）
     while (this.splats.length > this.maxSplats) {
       const oldest = this.splats.shift();
-      this.group.remove(oldest.mesh);
+      this._finishDrying(oldest);
+      if (oldest.mesh.parent) oldest.mesh.parent.remove(oldest.mesh);
       if (oldest.ownsGeo) oldest.mesh.geometry.dispose();
       const aIdx = this._animSplats.indexOf(oldest);
       if (aIdx !== -1) this._animSplats.splice(aIdx, 1);
@@ -544,6 +662,26 @@ export class ArenaPaintManager {
         }
       }
     }
+    // 4. ペンキの乾き演出（着弾直後 clearcoat 1.0 → 5秒かけてしっとり落ち着き、乾き済み共有マテリアルへ移行）
+    const dryDur = PAINT_VFX_CFG.DRY_DURATION;
+    for (let i = this._dryingSplats.length - 1; i >= 0; i--) {
+      const rec = this._dryingSplats[i];
+      rec.dryTime += dt;
+      if (rec.dryTime >= dryDur || !rec.drySlot) {
+        this._finishDrying(rec);
+      } else {
+        const p = rec.dryTime / dryDur;
+        const ease = 1 - Math.pow(1 - p, 1.8);
+        const m = rec.drySlot.mat;
+        m.clearcoat = THREE.MathUtils.lerp(PAINT_VFX_CFG.WET_CLEARCOAT, PAINT_VFX_CFG.DRY_CLEARCOAT, ease);
+        m.clearcoatRoughness = THREE.MathUtils.lerp(
+          PAINT_VFX_CFG.WET_CLEARCOAT_ROUGHNESS,
+          PAINT_VFX_CFG.DRY_CLEARCOAT_ROUGHNESS,
+          ease
+        );
+        m.roughness = THREE.MathUtils.lerp(PAINT_VFX_CFG.WET_ROUGHNESS, PAINT_VFX_CFG.DRY_ROUGHNESS, ease);
+      }
+    }
   }
 
   /**
@@ -572,11 +710,17 @@ export class ArenaPaintManager {
    */
   clear() {
     for (const s of this.splats) {
-      this.group.remove(s.mesh);
+      this._finishDrying(s);
+      if (s.mesh.parent) s.mesh.parent.remove(s.mesh);
       if (s.ownsGeo) s.mesh.geometry.dispose();
     }
     this.splats.length = 0;
     this._animSplats.length = 0;
+    this._dryingSplats.length = 0;
+    for (const slot of this._dryingMatPool) {
+      slot.inUse = false;
+      slot.ownerRec = null;
+    }
 
     for (const d of this._wallDrips) {
       this.group.remove(d.mesh);

@@ -28,11 +28,14 @@ import {
 } from './constants.js';
 
 export const MATCH_INTRO_CFG = {
+  FLYTHROUGH_DURATION: 2.0,    // ステージ紹介2秒フライスルー（スキップ可）
+  FLYTHROUGH_SKIP_GUARD: 0.16, // 開始直後の誤クリック連打スキップ防止（秒）
   VS_DURATION: 1.2,            // VSカード表示時間（秒）
   CAMERA_ZOOM_DURATION: 0.72,  // 俯瞰→自視点カメラ寄せ時間（秒）
   COUNT_STEP_DURATION: 0.60,   // 3・2・1 各カウント時間（秒）
   GO_DISPLAY_DURATION: 0.64,   // GO! 表示時間（秒・表示と同時に操作解禁）
 
+  PRACTICE_FLYTHROUGH_DURATION: 1.5,
   PRACTICE_VS_DURATION: 0.88,
   PRACTICE_ZOOM_DURATION: 0.48,
   PRACTICE_COUNT_STEP: 0.44,
@@ -118,8 +121,52 @@ const _introBackDir = new THREE.Vector3();
 const _introLookMat = new THREE.Matrix4();
 const _introRay = new THREE.Raycaster();
 const _introRayDir = new THREE.Vector3();
+const _flyCamPos = new THREE.Vector3();
+const _flyLookPos = new THREE.Vector3();
 const _resultLookTarget = new THREE.Vector3();
 const _showcaseUp = new THREE.Vector3(0, 1, 0);
+
+/**
+ * 2次ベジェ曲線補間（毎フレーム new ゼロ・ステージ紹介フライスルー用）
+ */
+function evalQuadBezier(p0, p1, p2, t, out) {
+  const u = 1 - t;
+  const uu = u * u;
+  const twoUT = 2 * u * t;
+  const tt = t * t;
+  out.set(
+    uu * p0.x + twoUT * p1.x + tt * p2.x,
+    uu * p0.y + twoUT * p1.y + tt * p2.y,
+    uu * p0.z + twoUT * p1.z + tt * p2.z
+  );
+  return out;
+}
+
+/**
+ * 上下浮遊する雲足場（movingPlatforms）に乗っているキャラを滑らかに追従させる
+ */
+function applyMovingPlatformCarry(entity, platforms, radius) {
+  if (!entity || !entity.alive || !entity.grounded || !platforms || platforms.length === 0) return;
+  const onTop = entity.up.y > 0.7;
+  const onBottom = entity.up.y < -0.7;
+  if (!onTop && !onBottom) return;
+  const fx = entity.footPos.x;
+  const fy = entity.footPos.y;
+  const fz = entity.footPos.z;
+  const pad = radius + 0.08;
+  for (let i = 0; i < platforms.length; i++) {
+    const mp = platforms[i];
+    if (Math.abs(mp.deltaY) < 1e-6 || !mp.collider) continue;
+    const b = mp.collider.box;
+    if (fx + pad > b.min.x && fx - pad < b.max.x && fz + pad > b.min.z && fz - pad < b.max.z) {
+      const contactY = onTop ? (mp.prevY + mp.halfH) : (mp.prevY - mp.halfH);
+      if (Math.abs(fy - contactY) <= 0.28) {
+        entity.footPos.y += mp.deltaY;
+        return;
+      }
+    }
+  }
+}
 
 // ロードアウト 3D 武器回転プレビュー
 const weaponPreview = new WeaponPreviewStage(document.getElementById('loadout-preview-canvas'));
@@ -160,16 +207,18 @@ const state = {
   resultShowcaseActive: false,
 };
 
-// ===== 試合開始演出（VSカード → 自視点カメラ寄せ → 3・2・1・GO!） =====
+// ===== 試合開始演出（2秒フライスルー → VSカード → 自視点カメラ寄せ → 3・2・1・GO!） =====
 const matchIntro = {
   active: false,
-  phase: 'idle', // 'idle' | 'vs' | 'zoom' | 'count' | 'go'
+  phase: 'idle', // 'idle' | 'flythrough' | 'vs' | 'zoom' | 'count' | 'go'
   timer: 0,
+  flyDur: MATCH_INTRO_CFG.FLYTHROUGH_DURATION,
   vsDur: MATCH_INTRO_CFG.VS_DURATION,
   zoomDur: MATCH_INTRO_CFG.CAMERA_ZOOM_DURATION,
   stepDur: MATCH_INTRO_CFG.COUNT_STEP_DURATION,
   countNum: 3,
   enemyName: 'NPC',
+  vsPayload: null,
 };
 
 // ===== 試合統計＆ベストショット =====
@@ -295,8 +344,35 @@ function cancelMatchIntro() {
   matchIntro.active = false;
   matchIntro.phase = 'idle';
   matchIntro.timer = 0;
+  matchIntro.vsPayload = null;
   hud.hideIntroOverlay();
   hud.setHudFaded(false);
+}
+
+function transitionFlythroughToVs(skipped = false) {
+  if (!matchIntro.active || matchIntro.phase !== 'flythrough') return;
+  const remainingFly = Math.max(0, matchIntro.flyDur - matchIntro.timer);
+  hud.hideIntroFlythrough();
+  matchIntro.phase = 'vs';
+  matchIntro.timer = 0;
+  // オンライン対戦時はスキップしても GO! タイミングが相手とズレないよう残り秒数をVSカードへ補償
+  if (skipped && state.mode === 'online' && remainingFly > 0.02) {
+    matchIntro.vsDur += remainingFly;
+  }
+  camera.position.copy(_introStartPos);
+  camera.quaternion.copy(_introStartQuat);
+  if (matchIntro.vsPayload) {
+    hud.showIntroVsCard(matchIntro.vsPayload);
+  }
+}
+
+function skipMatchFlythrough() {
+  if (!matchIntro.active || matchIntro.phase !== 'flythrough') return false;
+  if (state.paused || state.matchOver) return false;
+  if (matchIntro.timer < MATCH_INTRO_CFG.FLYTHROUGH_SKIP_GUARD) return false;
+  sound.playUiClick('toggle');
+  transitionFlythroughToVs(true);
+  return true;
 }
 
 function beginMatchIntro({ enemyName = 'NPC', isPractice = false }) {
@@ -306,15 +382,16 @@ function beginMatchIntro({ enemyName = 'NPC', isPractice = false }) {
   const timeMult = reduced ? 0.65 : 1.0;
 
   matchIntro.active = true;
-  matchIntro.phase = 'vs';
+  matchIntro.phase = arena.flythrough ? 'flythrough' : 'vs';
   matchIntro.timer = 0;
+  matchIntro.flyDur = (isPractice ? MATCH_INTRO_CFG.PRACTICE_FLYTHROUGH_DURATION : MATCH_INTRO_CFG.FLYTHROUGH_DURATION) * (reduced ? 0.5 : 1.0);
   matchIntro.vsDur = (isPractice ? MATCH_INTRO_CFG.PRACTICE_VS_DURATION : MATCH_INTRO_CFG.VS_DURATION) * timeMult;
   matchIntro.zoomDur = (isPractice ? MATCH_INTRO_CFG.PRACTICE_ZOOM_DURATION : MATCH_INTRO_CFG.CAMERA_ZOOM_DURATION) * timeMult;
   matchIntro.stepDur = (isPractice ? MATCH_INTRO_CFG.PRACTICE_COUNT_STEP : MATCH_INTRO_CFG.COUNT_STEP_DURATION) * timeMult;
   matchIntro.countNum = 3;
   matchIntro.enemyName = enemyName;
 
-  // VSカード＆ズーム中は戦闘HUDを隠して見栄えをクリーンにし、カウントダウン開始時にフェードイン
+  // フライスルー・VSカード・ズーム中は戦闘HUDを隠して見栄えをクリーンにし、カウントダウン開始時にフェードイン
   hud.setHudFaded(true);
 
   // カウントダウン中は移動・射撃不可（GO! の瞬間に解禁）
@@ -362,27 +439,56 @@ function beginMatchIntro({ enemyName = 'NPC', isPractice = false }) {
   _introLookMat.lookAt(_introStartPos, _introLookTarget, _showcaseUp);
   _introStartQuat.setFromRotationMatrix(_introLookMat);
 
-  camera.position.copy(_introStartPos);
-  camera.quaternion.copy(_introStartQuat);
-
   const ruleText = state.rule === 'turf'
     ? `TURF WAR // ${TURF_CFG.DURATION}s`
     : `KILL BATTLE // FIRST TO ${PLAYER_CFG.WIN_SCORE}`;
-  hud.showIntroVsCard({
+  matchIntro.vsPayload = {
     stageName: arena.stageCfg.name,
     ruleText: isPractice ? `PRACTICE // ${arena.stageCfg.name}` : ruleText,
     playerName: state.mode === 'online' ? (state.localRole === 'host' ? 'HOST (YOU)' : 'GUEST (YOU)') : 'YOU',
     playerCol: state.playerColor,
     enemyName,
     enemyCol: state.enemyColor,
-  });
+  };
+
+  if (matchIntro.phase === 'flythrough' && arena.flythrough) {
+    camera.position.copy(arena.flythrough.p0);
+    camera.lookAt(arena.flythrough.l0);
+    hud.showIntroFlythrough({
+      stageName: arena.stageCfg.name,
+      subText: isPractice ? 'PRACTICE // STAGE TOUR' : ruleText,
+      isOnline: state.mode === 'online',
+    });
+  } else {
+    camera.position.copy(_introStartPos);
+    camera.quaternion.copy(_introStartQuat);
+    hud.showIntroVsCard(matchIntro.vsPayload);
+  }
 }
 
 function updateMatchIntro(dt) {
   if (!matchIntro.active) return;
   matchIntro.timer += dt;
 
-  if (matchIntro.phase === 'vs') {
+  if (matchIntro.phase === 'flythrough') {
+    const ft = arena.flythrough;
+    const p = Math.min(1, matchIntro.timer / Math.max(0.01, matchIntro.flyDur));
+    // 滑らかなシネマティックイージング（easeInOutSine）でステージ全景をなめる
+    const ease = prefersReducedMotion()
+      ? p * 0.45 + 0.25
+      : 0.5 - 0.5 * Math.cos(p * Math.PI);
+    if (ft) {
+      evalQuadBezier(ft.p0, ft.p1, ft.p2, ease, _flyCamPos);
+      evalQuadBezier(ft.l0, ft.l1, ft.l2, ease, _flyLookPos);
+      camera.position.copy(_flyCamPos);
+      camera.lookAt(_flyLookPos);
+    }
+    hud.setIntroFlythroughProgress(p);
+
+    if (p >= 1) {
+      transitionFlythroughToVs(false);
+    }
+  } else if (matchIntro.phase === 'vs') {
     // VS カード表示中：俯瞰アングルでゆっくり横パン
     const p = Math.min(1, matchIntro.timer / Math.max(0.01, matchIntro.vsDur));
     camera.position.copy(_introStartPos);
@@ -481,11 +587,12 @@ function switchStage(stageId) {
     btn.classList.toggle('active', btn.getAttribute('data-stage') === nextId);
   });
   if (arena.stageId === nextId) return;
-  scene.remove(arena.arenaGroup);
-  disposeArena(arena);
+  // 浮遊雲足場にぶら下がったペイントメッシュを先に安全撤去してからステージGPUリソースを解放
   arenaPaint.clear();
   projectiles.clearAll();
   figEffects.clearAll();
+  scene.remove(arena.arenaGroup);
+  disposeArena(arena);
   arena = buildArena(scene, renderer, nextId);
   applyArenaQuality(arena, postProcess.getPreset());
   arenaPaint.paintScale = arena.stageCfg.paintScale;
@@ -837,6 +944,7 @@ function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = ''
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
   postProcess.resetEffects();
+  arena.resetLife?.();
   hud.setScope(false);
   hud.setResumeHint(false);
   stageTitleDiorama();
@@ -917,6 +1025,7 @@ function startNpcMatch(diffKey) {
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
   postProcess.resetEffects();
+  arena.resetLife?.();
   player.reset(arena.spawnPoints[0]);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -976,6 +1085,7 @@ function startPracticeMode() {
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
   postProcess.resetEffects();
+  arena.resetLife?.();
   player.reset(ps.playerSpawn);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -1049,6 +1159,7 @@ function startOnlineMatch(role, roomCode, config = null) {
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
   postProcess.resetEffects();
+  arena.resetLife?.();
   player.reset(mySpawn);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -1110,6 +1221,7 @@ function returnToTitle() {
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
   postProcess.resetEffects();
+  arena.resetLife?.();
   hud.setScope(false);
   hud.setResumeHint(false);
   stageTitleDiorama();
@@ -1127,6 +1239,7 @@ function triggerMatchEnd(playerWon, detail, customScoreText = null) {
   hud.clearCombatVfx();
   sound.resetLowHpAudio();
   postProcess.resetEffects();
+  arena.resetLife?.();
   stageResultDiorama(playerWon);
   hud.setScope(false);
   hud.setResumeHint(false);
@@ -1986,10 +2099,18 @@ keybinds.onChange(() => {
 hud.refreshKeybindLabels(keybinds);
 syncSensitivityUI();
 
-// ポーズ切替＆テスト射撃ショートカット
+// ポーズ切替・フライスルースキップ・テスト射撃ショートカット
 window.addEventListener('keydown', (e) => {
   if (rebindingAction) return;
   if (state.mode === 'title' || state.matchOver) return;
+  if (matchIntro.active && matchIntro.phase === 'flythrough' && !state.paused) {
+    if (e.code === 'Space' || e.code === 'Enter') {
+      if (skipMatchFlythrough()) {
+        e.preventDefault();
+        return;
+      }
+    }
+  }
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (!state.paused) {
       state.paused = true;
@@ -2038,8 +2159,21 @@ window.addEventListener('keydown', (e) => {
 });
 
 renderer.domElement.addEventListener('click', () => {
-  if (state.mode !== 'title' && !state.paused && !state.matchOver && !player.isLocked) {
-    player.requestPointerLock();
+  if (state.mode !== 'title' && !state.paused && !state.matchOver) {
+    if (matchIntro.active && matchIntro.phase === 'flythrough') {
+      skipMatchFlythrough();
+    }
+    if (!player.isLocked) {
+      player.requestPointerLock();
+    }
+  }
+});
+
+// PointerLock 中でも左クリックでフライスルーを確実にスキップ可能にする
+window.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || rebindingAction) return;
+  if (state.mode !== 'title' && !state.paused && !state.matchOver && matchIntro.active && matchIntro.phase === 'flythrough') {
+    skipMatchFlythrough();
   }
 });
 
@@ -2125,6 +2259,8 @@ function animate() {
       cfg.titleCamCenter[2] + Math.cos(sweepAngle) * r
     );
     camera.lookAt(cfg.titleCamCenter[0], cfg.titleCamCenter[1], cfg.titleCamCenter[2]);
+    // タイトル背景でも動く機関車・浮遊雲・時計・旗・カーテン等を生き生き動かす
+    arena.updateLife?.(realDt, elapsed, prefersReducedMotion());
     // タイトル背景で2体の人形が待機アニメ（呼吸・重心揺れ・見回し）を再生
     playerFigure.updateAnimation({ dt: realDt });
     enemyFigure.updateAnimation({ dt: realDt });
@@ -2146,9 +2282,10 @@ function animate() {
   const isOnline = state.mode === 'online';
   const physicsDt = isOnline ? realDt : visualDt;
 
-  // 試合開始イントロ（VSカード → 視点寄せ → 3・2・1）中は移動・射撃・タイマー停止
+  // 試合開始イントロ（2秒フライスルー → VSカード → 視点寄せ → 3・2・1）中は移動・射撃・タイマー停止
   const introBlocking = matchIntro.active && matchIntro.phase !== 'go';
   if (!state.paused && !state.matchOver && introBlocking) {
+    arena.updateLife?.(realDt, elapsed, prefersReducedMotion());
     updateMatchIntro(realDt);
     sound.setBgmState({ mode: 'intro', intensity: 0.3, paused: false });
     sound.updateListener(camera);
@@ -2223,6 +2360,13 @@ function animate() {
           sound.playSpawnPop(enemyFigure.root.position.distanceTo(camera.position), enemyFigure.root.position);
         }
       }
+    }
+
+    // ステージの動く背景（機関車・上下浮遊する雲足場・被弾揺れ・鏡閃光・時計/カーテン/風車等）を更新
+    arena.updateLife?.(physicsDt, elapsed, prefersReducedMotion());
+    applyMovingPlatformCarry(player, arena.movingPlatforms, PLAYER_CFG.RADIUS);
+    if (state.mode === 'npc') {
+      applyMovingPlatformCarry(npc, arena.movingPlatforms, PLAYER_CFG.RADIUS);
     }
 
     // プレイヤー更新（物理は physicsDt、カメラ・ビューモデル演出は visualDt、シェイク減衰は realDt）
@@ -2508,9 +2652,12 @@ function animate() {
           }
         }
       },
-      // 床・壁・天井・積み木・ブロックなどすべての着弾箇所をリアルペンキで塗装＆近距離着弾トラウマ
+      // 床・壁・天井・積み木・ブロックなどすべての着弾箇所をリアルペンキで塗装＆被弾揺れ/鏡閃光＆近距離着弾トラウマ
       (surfaceHit) => {
         arenaPaint.paintSurface(surfaceHit);
+        if (surfaceHit) {
+          arena.onImpact?.(surfaceHit.hitObject, surfaceHit.point, surfaceHit.normal);
+        }
         if (player.alive && surfaceHit && surfaceHit.point) {
           const dist = surfaceHit.point.distanceTo(camera.position);
           if (dist < JUICE_CFG.TRAUMA.NEARBY_RADIUS) {
@@ -2567,6 +2714,7 @@ function animate() {
 
   if (state.resultShowcaseActive) {
     state.resultTime += realDt;
+    arena.updateLife?.(realDt, elapsed, prefersReducedMotion());
     const cfg = getShowcaseCfg();
     const sway = prefersReducedMotion() ? 0 : Math.sin(state.resultTime * 0.55) * 0.72;
     const lift = prefersReducedMotion() ? 0 : Math.cos(state.resultTime * 0.42) * 0.14;

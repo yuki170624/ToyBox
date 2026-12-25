@@ -3367,6 +3367,104 @@ kbd {
   animation: intro-go-flash 0.48s var(--ease-out-quint) forwards;
 }
 
+/* ステージ紹介 2秒フライスルー HUD */
+#intro-flythrough {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 28px 34px;
+  background: linear-gradient(180deg, rgba(16, 22, 38, 0.24) 0%, rgba(16, 22, 38, 0) 24%, rgba(16, 22, 38, 0) 74%, rgba(16, 22, 38, 0.38) 100%);
+  animation: fly-fade-in 0.28s var(--ease-out-quint) forwards;
+}
+
+@keyframes fly-fade-in {
+  0%   { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+.intro-fly-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 240px;
+  padding: 12px 18px 14px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(253, 251, 246, 0.92) 0%, rgba(238, 229, 212, 0.92) 100%);
+  border: 2px solid rgba(30, 36, 54, 0.22);
+  box-shadow: inset 0 2px 0 #ffffff, inset 0 -4px 0 var(--shell-edge), 0 14px 32px rgba(12, 18, 36, 0.32);
+}
+
+.intro-fly-tag {
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--tray-dark);
+  color: var(--yellow-hi);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.intro-fly-stage {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  line-height: 1.1;
+}
+
+.intro-fly-sub {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  letter-spacing: 0.06em;
+}
+
+.intro-fly-track {
+  width: 100%;
+  height: 5px;
+  margin-top: 5px;
+  border-radius: var(--radius-pill);
+  background: rgba(30, 36, 54, 0.16);
+  overflow: hidden;
+}
+
+.intro-fly-bar {
+  width: 0%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, #ff8fab, #ffd438, #72e8b7, #7fd4ff);
+}
+
+.intro-fly-skip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(24, 31, 49, 0.82);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  color: #f8fafc;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  box-shadow: 0 10px 24px rgba(12, 18, 36, 0.34);
+}
+
+.intro-fly-skip kbd {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffe066;
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: none;
+}
+
 @keyframes intro-go-flash {
   0%   { opacity: 0.92; }
   100% { opacity: 0; }
@@ -3836,6 +3934,7 @@ kbd {
   .intro-fighter-card.is-left,
   .intro-fighter-card.is-right,
   .intro-vs-badge,
+  #intro-flythrough,
   #intro-vs-card,
   #intro-countdown,
   .kf-item {
