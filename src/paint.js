@@ -30,6 +30,7 @@ const _uAxis = new THREE.Vector3();
 const _vAxis = new THREE.Vector3();
 const _pt = new THREE.Vector3();
 const _clamped = new THREE.Vector3();
+const _anchorPos = new THREE.Vector3();
 const _downProj = new THREE.Vector3();
 const _rightProj = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
@@ -374,7 +375,7 @@ export class ArenaPaintManager {
     let baseScaleX = 1;
     let baseScaleY = 1;
     let baseScaleZ = 1;
-    const anchorPos = _clamped.copy(point);
+    const anchorPos = _anchorPos.copy(point);
 
     if (!isRoomShell && hitObject && hitObject.isMesh) {
       // 積み木・プラスチックブロック・本・箱・鏡などには DecalGeometry で角まで綺麗に回り込ませる

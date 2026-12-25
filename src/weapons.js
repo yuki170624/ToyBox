@@ -27,11 +27,17 @@ export const VFX_CFG = {
   DROPLET_GRAVITY: 13.0,
 };
 
-const _v1 = new THREE.Vector3();
-const _v2 = new THREE.Vector3();
-const _v3 = new THREE.Vector3();
-const _v4 = new THREE.Vector3();
-const _q1 = new THREE.Quaternion();
+const _muzzleFwd = new THREE.Vector3();
+const _trailMid = new THREE.Vector3();
+const _trailDir = new THREE.Vector3();
+const _splashNorm = new THREE.Vector3();
+const _splashGrav = new THREE.Vector3();
+const _ringNorm = new THREE.Vector3();
+const _ringQuat = new THREE.Quaternion();
+const _starNorm = new THREE.Vector3();
+const _smartToTarget = new THREE.Vector3();
+const _stepNextPos = new THREE.Vector3();
+const _hitGravDir = new THREE.Vector3();
 const _c1 = new THREE.Color();
 const _cWhite = new THREE.Color(0xffffff);
 const _yAxis = new THREE.Vector3(0, 1, 0);
@@ -616,7 +622,7 @@ export class ProjectileManager {
     const muzzleColor = weapon.muzzleColor ?? 0xff6b1a;
     const inkHex = typeof inkColor === 'number' ? inkColor : PASTEL_PALETTE[0].hex;
 
-    const fwd = _v1.copy(dir || _zAxis).normalize();
+    const fwd = _muzzleFwd.copy(dir || _zAxis).normalize();
 
     // 発光スプライト（0.05秒）
     const sp = this._acquireSlot(this._muzzleSpritePool, '_muzzleSpriteCursor');
@@ -744,10 +750,10 @@ export class ProjectileManager {
     slot.mat.color.copy(_c1);
     slot.mat.opacity = baseOpacity;
 
-    _v1.copy(start).add(end).multiplyScalar(0.5);
-    _v2.copy(end).sub(start).divideScalar(dist);
-    slot.mesh.position.copy(_v1);
-    slot.mesh.quaternion.setFromUnitVectors(_yAxis, _v2);
+    _trailMid.copy(start).add(end).multiplyScalar(0.5);
+    _trailDir.copy(end).sub(start).divideScalar(dist);
+    slot.mesh.position.copy(_trailMid);
+    slot.mesh.quaternion.setFromUnitVectors(_yAxis, _trailDir);
     slot.mesh.scale.set(width, dist, width);
     slot.mesh.visible = true;
 
@@ -763,12 +769,12 @@ export class ProjectileManager {
    * ぷるんとしたパステルカラーのペンキ飛沫ドロップレット（プール管理・任意重力対応）
    */
   spawnPaintSplash(point, normal, colorHex, count = 12, speed = 5.6, gravityDir = null) {
-    const n = _v3.copy(normal || _yAxis).normalize();
+    const n = _splashNorm.copy(normal || _yAxis).normalize();
     // 重力方向：未指定時は着弾面法線から自然な飛沫アーチ（面へ軽く引き戻すor下方向）
     if (gravityDir && gravityDir.lengthSq() > 0.01) {
-      _v4.copy(gravityDir).normalize().multiplyScalar(VFX_CFG.DROPLET_GRAVITY);
+      _splashGrav.copy(gravityDir).normalize().multiplyScalar(VFX_CFG.DROPLET_GRAVITY);
     } else {
-      _v4.set(0, -VFX_CFG.DROPLET_GRAVITY, 0);
+      _splashGrav.set(0, -VFX_CFG.DROPLET_GRAVITY, 0);
     }
 
     const capped = Math.min(count, 28);
@@ -790,7 +796,7 @@ export class ProjectileManager {
       pt.vel.normalize();
       if (pt.vel.dot(n) < 0) pt.vel.reflect(n);
       pt.vel.multiplyScalar(speed * (0.4 + Math.random() * 0.9));
-      pt.grav.copy(_v4);
+      pt.grav.copy(_splashGrav);
       pt.drag = 0.8;
       pt.maxLife = 0.34 + Math.random() * 0.24;
       pt.life = pt.maxLife;
@@ -808,10 +814,10 @@ export class ProjectileManager {
     slot.mat.color.setHex(colorHex);
     slot.mat.opacity = opacity;
 
-    _v1.copy(normal || _zAxis).normalize();
-    slot.mesh.position.copy(point).addScaledVector(_v1, 0.03);
-    _q1.setFromUnitVectors(_zAxis, _v1);
-    slot.mesh.quaternion.copy(_q1);
+    _ringNorm.copy(normal || _zAxis).normalize();
+    slot.mesh.position.copy(point).addScaledVector(_ringNorm, 0.03);
+    _ringQuat.setFromUnitVectors(_zAxis, _ringNorm);
+    slot.mesh.quaternion.copy(_ringQuat);
     slot.mesh.scale.setScalar(1);
     slot.mesh.visible = true;
   }
@@ -820,7 +826,7 @@ export class ProjectileManager {
    * 3反射以上で飛び出す光る星型パーティクル（プール管理）
    */
   spawnStarBurst(point, normal, colorHex, count = VFX_CFG.BOUNCE_STAR_COUNT) {
-    const n = _v3.copy(normal || _yAxis).normalize();
+    const n = _starNorm.copy(normal || _yAxis).normalize();
     _c1.setHex(colorHex).lerp(_cWhite, 0.32);
 
     for (let i = 0; i < count; i++) {
@@ -933,7 +939,7 @@ export class ProjectileManager {
     if (!targetInfo || !targetInfo.alive) return;
     const isHoming = smartAngleDeg >= 22;
     const maxDist = isHoming ? 56 : 44;
-    const toTarget = _v1.copy(targetInfo.center).sub(bouncePoint);
+    const toTarget = _smartToTarget.copy(targetInfo.center).sub(bouncePoint);
     const dist = toTarget.length();
     if (dist < 0.8 || dist > maxDist) return;
     toTarget.divideScalar(dist);
@@ -983,7 +989,7 @@ export class ProjectileManager {
         safety++;
         const hit = raycastProjectileStep(p.pos, p.dir, remaining, arenaMeshes, targets);
         if (!hit) {
-          const nextPos = _v2.copy(p.pos).addScaledVector(p.dir, remaining);
+          const nextPos = _stepNextPos.copy(p.pos).addScaledVector(p.dir, remaining);
           this._addTrailSegment(p.pos, nextPos, p.bounces, p.inkColor);
           p.pos.copy(nextPos);
           remaining = 0;
@@ -996,7 +1002,7 @@ export class ProjectileManager {
         if (hit.type === 'character') {
           const hb = hit.object.userData?.hitbox || { ownerId: 'unknown', zone: 'body', figure: null };
           const style = getBounceStyle(p.bounces);
-          const hitGravDir = targetInfo?.up ? _v1.copy(targetInfo.up).negate() : defaultGravityDir;
+          const hitGravDir = targetInfo?.up ? _hitGravDir.copy(targetInfo.up).negate() : defaultGravityDir;
 
           if (p.bounces === 0) {
             sound.playPlasticDeflect(distToListener);
