@@ -113,6 +113,7 @@ function switchStage(stageId) {
   scene.remove(arena.arenaGroup);
   arenaPaint.clear();
   projectiles.clearAll();
+  figEffects.clearAll();
   arena = buildArena(scene, renderer, nextId);
   arenaPaint.paintScale = arena.stageCfg.paintScale;
   if (window.__TOYBOX__) window.__TOYBOX__.arena = arena;
@@ -154,12 +155,17 @@ function getSafeSpawn(forEnemy = false) {
 }
 
 function syncPlayerFigure(dt) {
+  if (player._justJumped) {
+    player._justJumped = false;
+    playerFigure.triggerJump();
+  }
   playerFigure.root.position.copy(player.footPos);
   playerFigure.root.quaternion.copy(player.getBodyQuaternion());
   playerFigure.setWeapon(player.getWeapon().id);
   playerFigure.updateAnimation({
     velF: player.localVelF,
     velR: player.localVelR,
+    upSpeed: player.velocity.dot(player.up),
     crouchTarget: player.crouching,
     pitch: player.pitch,
     grounded: player.grounded,
@@ -383,6 +389,8 @@ function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = ''
   player.resetJuice();
   player.exitPointerLock();
   hitStop.reset();
+  playerFigure.playPose(null);
+  enemyFigure.playPose(null);
   hud.setScope(false);
   hud.setResumeHint(false);
 
@@ -441,10 +449,16 @@ function startNpcMatch(diffKey) {
   npc.setGameRule(state.rule);
 
   projectiles.clearAll();
+  figEffects.clearAll();
   hitStop.reset();
   player.enabled = true;
   player.reset(arena.spawnPoints[0]);
+  playerFigure.playPose(null);
+  playerFigure.triggerSpawn();
   npc.reset(arena.spawnPoints[1]);
+  figEffects.spawnSpawnRing(player.footPos, player.up, state.playerColor.hex);
+  figEffects.spawnSpawnRing(npc.footPos, npc.up, state.enemyColor.hex);
+  sound.playSpawnPop(0);
   syncPlayerFigure(0.016);
 
   hud.showScreen('playing');
@@ -485,9 +499,17 @@ function startPracticeMode() {
   enemyFigure.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ps.dummyYaw);
 
   projectiles.clearAll();
+  figEffects.clearAll();
   hitStop.reset();
   player.enabled = true;
   player.reset(ps.playerSpawn);
+  playerFigure.playPose(null);
+  playerFigure.triggerSpawn();
+  enemyFigure.playPose(null);
+  enemyFigure.triggerSpawn();
+  figEffects.spawnSpawnRing(player.footPos, player.up, state.playerColor.hex);
+  figEffects.spawnSpawnRing(enemyFigure.root.position, new THREE.Vector3(0, 1, 0), state.enemyColor.hex);
+  sound.playSpawnPop(0);
   syncPlayerFigure(0.016);
 
   hud.showScreen('playing');
@@ -541,9 +563,12 @@ function startOnlineMatch(role, roomCode, config = null) {
   const oppSpawn = arena.spawnPoints[role === 'host' ? 1 : 0];
 
   projectiles.clearAll();
+  figEffects.clearAll();
   hitStop.reset();
   player.enabled = true;
   player.reset(mySpawn);
+  playerFigure.playPose(null);
+  playerFigure.triggerSpawn();
   syncPlayerFigure(0.016);
 
   remote.targetPos.copy(oppSpawn.position);
@@ -554,6 +579,11 @@ function startOnlineMatch(role, roomCode, config = null) {
   remote.hasData = false;
   enemyFigure.root.position.copy(remote.targetPos);
   enemyFigure.root.quaternion.copy(remote.targetQuat);
+  enemyFigure.playPose(null);
+  enemyFigure.triggerSpawn();
+  figEffects.spawnSpawnRing(player.footPos, player.up, state.playerColor.hex);
+  figEffects.spawnSpawnRing(remote.targetPos, remote.up, state.enemyColor.hex);
+  sound.playSpawnPop(0);
 
   hud.showScreen('playing');
   hud.setRuleDisplay(state.rule);
@@ -583,8 +613,11 @@ function returnToTitle() {
   player.resetJuice();
   player.exitPointerLock();
   hitStop.reset();
+  playerFigure.playPose(null);
+  enemyFigure.playPose(null);
   enemyFigure.setVisible(false);
   projectiles.clearAll();
+  figEffects.clearAll();
   arenaPaint.clear();
   hud.setScope(false);
   hud.setResumeHint(false);
@@ -598,6 +631,8 @@ function triggerMatchEnd(playerWon, detail, customScoreText = null) {
   player.resetJuice();
   player.exitPointerLock();
   hitStop.reset();
+  playerFigure.playPose(playerWon ? 'victory' : 'defeat');
+  enemyFigure.playPose(playerWon ? 'defeat' : 'victory');
   hud.setScope(false);
   hud.setResumeHint(false);
   hud.showResult(playerWon, state.playerScore, state.enemyScore, detail);
@@ -733,6 +768,10 @@ player.setCallbacks({
   },
   onGravity: (newUp) => {
     hud.flashGravity();
+    playerFigure.triggerGravityFlip(
+      Math.abs(player.localVelR) > Math.abs(player.localVelF) ? 'side' : 'front',
+      player.localVelR >= 0 ? 1 : -1
+    );
     if (state.mode === 'online' && net.connected) {
       net.send({
         type: 'gravity',
@@ -856,6 +895,11 @@ net.onMessage = (msg) => {
       remote.alive = true;
       enemyFigure.clearPaint();
       enemyFigure.setVisible(true);
+      enemyFigure.root.position.copy(remote.targetPos);
+      enemyFigure.root.quaternion.copy(remote.targetQuat);
+      enemyFigure.triggerSpawn();
+      figEffects.spawnSpawnRing(remote.targetPos, remote.up, state.enemyColor.hex);
+      sound.playSpawnPop(remote.targetPos.distanceTo(camera.position));
     }
     if (!remote.hasData) {
       remote.hasData = true;
@@ -886,8 +930,13 @@ net.onMessage = (msg) => {
     if (!player.alive || state.matchOver) return;
     if (msg.bounces === 0) {
       sound.playPlasticDeflect(0);
+      playerFigure.triggerHitReaction({ zone: msg.zone, bounces: 0 });
       return;
     }
+    const hitDirWorld = msg.normal
+      ? new THREE.Vector3(-msg.normal[0], -msg.normal[1], -msg.normal[2])
+      : null;
+    playerFigure.triggerHitReaction({ zone: msg.zone, hitDirWorld, bounces: msg.bounces });
     if (msg.point && msg.normal) {
       playerFigure.applyPaintSplat({
         hitMesh: null,
@@ -909,6 +958,10 @@ net.onMessage = (msg) => {
     const p = new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]);
     const u = new THREE.Vector3(msg.up[0], msg.up[1], msg.up[2]);
     figEffects.spawnMagnetLanding(p, u);
+    enemyFigure.triggerGravityFlip(
+      Math.abs(remote.velR) > Math.abs(remote.velF) ? 'side' : 'front',
+      remote.velR >= 0 ? 1 : -1
+    );
     sound.playGravityShift();
   } else if (msg.type === 'rematch') {
     openLoadoutSelect({
@@ -1308,7 +1361,7 @@ function animate() {
       Math.sin(elapsed * 0.12) * orbitR
     );
     camera.lookAt(0, lookY, 0);
-    figEffects.update(realDt);
+    figEffects.update(realDt, arena.raycastMeshes);
     hud.update(realDt);
     renderer.render(scene, camera);
     return;
@@ -1352,6 +1405,9 @@ function animate() {
         hitStop.reset();
         playerFigure.clearPaint();
         player.reset(getSafeSpawn(false));
+        playerFigure.triggerSpawn();
+        figEffects.spawnSpawnRing(player.footPos, player.up, state.playerColor.hex);
+        sound.playSpawnPop(0);
         hud.setHp(player.hp);
         hud.setGravity(player.up, 0);
       }
@@ -1361,10 +1417,15 @@ function animate() {
       if (state.enemyRespawnTimer <= 0) {
         if (state.mode === 'npc') {
           npc.reset(getSafeSpawn(true));
+          figEffects.spawnSpawnRing(npc.footPos, npc.up, state.enemyColor.hex);
+          sound.playSpawnPop(npc.footPos.distanceTo(camera.position));
         } else if (state.mode === 'practice') {
           state.practiceEnemyHp = PLAYER_CFG.MAX_HP;
           enemyFigure.clearPaint();
           enemyFigure.setVisible(true);
+          enemyFigure.triggerSpawn();
+          figEffects.spawnSpawnRing(enemyFigure.root.position, new THREE.Vector3(0, 1, 0), state.enemyColor.hex);
+          sound.playSpawnPop(enemyFigure.root.position.distanceTo(camera.position));
         }
       }
     }
@@ -1409,18 +1470,21 @@ function animate() {
         projectiles.projectiles
       );
     } else if (state.mode === 'practice') {
-      // 練習ダミー：歩き・しゃがみ・定期的な「弾よけ横っ飛びモーション」を実演！
-      const cycle = elapsed % 5.5;
-      const dodgeDemo = cycle > 4.2 && cycle < 4.65;
-      const crouchDemo = !dodgeDemo && Math.sin(elapsed * 0.9) > 0.45;
+      // 練習ダミー：待機（呼吸・見回し）→ 歩き・走り → 横移動 → しゃがみ → 弾よけ横っ飛びを実演！
+      const cycle = elapsed % 11.0;
+      const idleDemo = cycle < 3.4;
+      const runDemo = cycle >= 3.4 && cycle < 6.0;
+      const strafeDemo = cycle >= 6.0 && cycle < 8.0;
+      const crouchDemo = cycle >= 8.0 && cycle < 9.5;
+      const dodgeDemo = cycle >= 9.5 && cycle < 10.0;
       enemyFigure.updateAnimation({
-        velF: crouchDemo ? 1.5 : 3.6,
-        velR: dodgeDemo ? 12.0 : Math.sin(elapsed * 1.4) * 1.1,
+        velF: idleDemo ? 0 : runDemo ? 9.6 : strafeDemo ? 0 : crouchDemo ? 1.8 : 0,
+        velR: dodgeDemo ? 12.0 : strafeDemo ? 5.6 : 0,
         crouchTarget: crouchDemo,
-        pitch: Math.sin(elapsed * 1.3) * 0.35,
+        pitch: idleDemo ? 0 : Math.sin(elapsed * 1.3) * 0.3,
         grounded: true,
         dodgeAmount: dodgeDemo ? 1.0 : 0.0,
-        dodgeDirX: dodgeDemo ? (Math.floor(elapsed / 5.5) % 2 === 0 ? 1 : -1) : 0,
+        dodgeDirX: dodgeDemo ? (Math.floor(elapsed / 11.0) % 2 === 0 ? 1 : -1) : 0,
         dodgeDirZ: 0,
         dt: visualDt,
       });
@@ -1480,7 +1544,9 @@ function animate() {
       camera.position,
       (hit) => {
         if (hit.ownerId === 'player' && hit.isLocalAuthoritative) {
+          const hitDirWorld = hit.normal ? hit.normal.clone().negate() : null;
           if (hit.bounces === 0) {
+            enemyFigure.triggerHitReaction({ zone: hit.zone, hitDirWorld, bounces: 0 });
             hud.showHitMarker('zero', '0 BOUNCE // NO DAMAGE', state.playerColor.css);
             if (state.mode === 'online' && net.connected) {
               net.send({ type: 'hit', bounces: 0, damage: 0, zone: hit.zone });
@@ -1488,6 +1554,7 @@ function animate() {
             return;
           }
 
+          enemyFigure.triggerHitReaction({ zone: hit.zone, hitDirWorld, bounces: hit.bounces });
           sound.playHit(hit.zone === 'head', hit.bounces);
           // 命中確定ヒットストップ（2反射以上 70ms / 1反射 45ms。キル時は handleEnemyKilled で 110ms に上書き）
           hitStop.trigger(
@@ -1527,6 +1594,8 @@ function animate() {
             }
           }
         } else if (hit.ownerId === 'enemy' && state.mode === 'npc' && player.alive) {
+          const hitDirWorld = hit.normal ? hit.normal.clone().negate() : null;
+          playerFigure.triggerHitReaction({ zone: hit.zone, hitDirWorld, bounces: hit.bounces });
           if (hit.bounces === 0) return;
           player.hp = Math.max(0, player.hp - hit.damage);
           hud.setHp(player.hp);
@@ -1572,7 +1641,11 @@ function animate() {
     );
   }
 
-  figEffects.update(visualDt);
+  if (state.matchOver && enemyFigure.root.visible) {
+    enemyFigure.updateAnimation({ dt: realDt });
+  }
+
+  figEffects.update(visualDt, arena.raycastMeshes);
   hud.update(realDt);
   renderer.render(scene, camera);
 }

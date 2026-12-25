@@ -281,6 +281,7 @@ export class PlayerController {
     this._pendingGravityTrigger = false;
     this._pendingDodge = false;
     this._pendingJump = false;
+    this._justJumped = false;
     this.setScoping(false);
     this.resetJuice();
     this.syncCamera(1.0, 1.0);
@@ -894,6 +895,7 @@ export class PlayerController {
       if (this.grounded) {
         nextUpSpeed = PLAYER_CFG.JUMP_SPEED;
         this.grounded = false;
+        this._justJumped = true;
         // ジャンプ踏み切り時の軽いビューモデル反応
         this.vmPosSpring.impulse(0, -0.14, 0.04);
         this.vmRotSpring.impulse(-0.22, 0, 0);

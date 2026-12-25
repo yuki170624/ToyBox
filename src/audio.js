@@ -344,6 +344,46 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.22);
   }
+
+  // リスポーン登場時のソフビ「ポンッ♪」ポップ音
+  playSpawnPop(distance = 0) {
+    if (!this.ensure()) return;
+    const vol = Math.max(0.12, 0.88 / (1.0 + distance * 0.06));
+    const now = this.ctx.currentTime;
+
+    // 弾力のある上昇ポップ（ポンッ）
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(210, now);
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.075);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.32 * vol, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+    osc.connect(gain);
+    gain.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.19);
+
+    // 明るいおもちゃチャイム倍音（ポロン）
+    const chime = this.ctx.createOscillator();
+    const cGain = this.ctx.createGain();
+    chime.type = 'triangle';
+    chime.frequency.setValueAtTime(880, now + 0.055);
+    chime.frequency.exponentialRampToValueAtTime(1180, now + 0.14);
+
+    cGain.gain.setValueAtTime(0.001, now + 0.055);
+    cGain.gain.linearRampToValueAtTime(0.18 * vol, now + 0.07);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+    chime.connect(cGain);
+    cGain.connect(this.master);
+    chime.start(now + 0.055);
+    chime.stop(now + 0.26);
+  }
 }
 
 export const sound = new SoundEngine();

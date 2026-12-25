@@ -118,8 +118,10 @@ export class NpcFighter {
     this.rollLoadout();
     this.weaponIndex = this.loadoutIndices[0] ?? 0;
     this.figure.clearPaint();
+    this.figure.playPose(null);
     this.figure.setWeapon(WEAPONS[this.weaponIndex].id);
     this.figure.setVisible(true);
+    this.figure.triggerSpawn();
     this._syncFigureTransform();
   }
 
@@ -386,6 +388,7 @@ export class NpcFighter {
       this.gravityActionTimer = this.cfg.gravityMinInterval;
       this.noShotStreak = 0;
 
+      this.figure.triggerGravityFlip(Math.random() < 0.5 ? 'front' : 'side', this.strafeDir);
       sound.playGravityShift();
       if (onGravityShift) onGravityShift(this.footPos, newUp);
       return true;
@@ -558,6 +561,7 @@ export class NpcFighter {
     if (this.grounded && this.noShotStreak >= 2 && Math.random() < 0.015) {
       nextUpSpeed = PLAYER_CFG.JUMP_SPEED * 0.92;
       this.grounded = false;
+      this.figure.triggerJump();
     }
 
     this.velocity.copy(horizVel).addScaledVector(this.up, nextUpSpeed);
@@ -584,6 +588,7 @@ export class NpcFighter {
     this.figure.updateAnimation({
       velF,
       velR,
+      upSpeed: this.velocity.dot(this.up),
       crouchTarget: this.crouching,
       pitch: this.pitch,
       grounded: this.grounded,
