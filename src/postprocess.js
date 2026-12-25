@@ -10,13 +10,13 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
  * P6: ミニチュア写真ルック（ポストプロセス＆画質プリセット）調整用定数
  */
 export const LOOK_CFG = {
-  // 弱ブルーム（リニアHDR空間で高輝度ツヤ・マズル・窓の光だけ上品に光らせる）
+  // 弱ブルーム（明るいパステル床・壁・雲・人形は一切光らせず、マズル・3反射星・窓・強いツヤだけ上品に光らせる）
   BLOOM: {
-    STRENGTH_HIGH: 0.24,
-    STRENGTH_MEDIUM: 0.20,
-    RADIUS: 0.42,
-    THRESHOLD_HDR: 1.02,       // パステル人形・銃（拡散<0.95）は白飛びさせない高しきい値
-    THRESHOLD_LDR: 0.90,       // WebGL1フォールバック時
+    STRENGTH_HIGH: 0.18,
+    STRENGTH_MEDIUM: 0.14,
+    RADIUS: 0.28,
+    THRESHOLD_HDR: 2.25,       // 明るいパステル空間（リニア最大~2.0）で白霞を完全防止する高しきい値
+    THRESHOLD_LDR: 0.98,       // WebGL1フォールバック時
     MEDIUM_RES_SCALE: 0.65,    // 中設定時のブルーム解像度倍率（軽量化）
   },
 

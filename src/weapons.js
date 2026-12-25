@@ -631,8 +631,8 @@ export class ProjectileManager {
     sp.maxLife = VFX_CFG.MUZZLE_FLASH_DURATION;
     const sizeMult = weapon.id === 'shotgun' || weapon.id === 'launcher' ? 1.35 : weapon.id === 'sniper' ? 1.25 : 1.0;
     sp.baseSize = (isFirstPerson ? 0.3 : 0.44) * sizeMult;
-    // HDRブルーム（threshold 1.02）に美しく乗るよう高輝度発光値へ引き上げ
-    sp.mat.color.setHex(muzzleColor).multiplyScalar(1.65);
+    // HDRブルーム（threshold 2.25）に美しく乗るよう高輝度発光値へ引き上げ
+    sp.mat.color.setHex(muzzleColor).multiplyScalar(3.2);
     sp.mat.rotation = Math.random() * Math.PI * 2;
     sp.mat.opacity = 1.0;
     sp.sprite.position.copy(position).addScaledVector(fwd, isFirstPerson ? 0.05 : 0.07);
@@ -829,7 +829,7 @@ export class ProjectileManager {
   spawnStarBurst(point, normal, colorHex, count = VFX_CFG.BOUNCE_STAR_COUNT) {
     const n = _starNorm.copy(normal || _yAxis).normalize();
     // 3反射以上の星型スパークルのみ上品にブルームさせるHDR輝度
-    _c1.setHex(colorHex).lerp(_cWhite, 0.32).multiplyScalar(1.42);
+    _c1.setHex(colorHex).lerp(_cWhite, 0.32).multiplyScalar(2.9);
 
     for (let i = 0; i < count; i++) {
       const st = this._acquireSlot(this._starPool, '_starCursor');

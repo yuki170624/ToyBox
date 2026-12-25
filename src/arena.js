@@ -30,20 +30,20 @@ export const ARENA_LOOK_CFG = {
     DEFAULT_RADIUS: 3.2,
   },
   GODRAY: {
-    COLOR_HEX: 0xfff3d1,
-    DREAMLAND_OPACITY: 0.13,
-    TOYBOX_OPACITY: 0.165,
+    COLOR_HEX: 0xffe6ad,
+    DREAMLAND_OPACITY: 0.032,  // 天井視点や重複時でも白霞しない繊細な光筋
+    TOYBOX_OPACITY: 0.048,     // 西壁の窓から差し込む上品な斜光
     PULSE_SPEED: 0.42,
     PULSE_AMP: 0.11,
   },
   DUST: {
-    MAX_COUNT_DREAMLAND: 260,
-    MAX_COUNT_TOYBOX: 180,
-    COLOR_HEX: 0xfff8e2,
-    BASE_OPACITY: 0.48,
+    MAX_COUNT_DREAMLAND: 240,
+    MAX_COUNT_TOYBOX: 165,
+    COLOR_HEX: 0xfff4d4,
+    BASE_OPACITY: 0.34,
     DRIFT_SPEED: 0.34,
-    SIZE_MIN: 2.2,
-    SIZE_MAX: 5.4,
+    SIZE_MIN: 2.0,
+    SIZE_MAX: 4.8,
   },
 };
 
@@ -132,11 +132,13 @@ function createGodRayShaft({
       varying vec2 vUv;
       varying vec3 vViewNormal;
       varying vec3 vViewDir;
+      varying float vViewDist;
       void main() {
         vUv = uv;
         vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
         vViewNormal = normalize(normalMatrix * normal);
         vViewDir = normalize(-mvPos.xyz);
+        vViewDist = length(mvPos.xyz);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
@@ -151,25 +153,29 @@ function createGodRayShaft({
       varying vec2 vUv;
       varying vec3 vViewNormal;
       varying vec3 vViewDir;
+      varying float vViewDist;
 
       void main() {
         // 横方向の柔らかいガウス減衰
         float xDist = abs(vUv.x * 2.0 - 1.0);
-        float edgeX = pow(max(0.0001, 1.0 - xDist), 1.85);
+        float edgeX = pow(max(0.0001, 1.0 - xDist), 2.1);
 
         // 縦方向（上端=1.0が窓/光源側、下端=0.0が床側）のフェード
-        float fadeTop = smoothstep(1.0, 0.88, vUv.y);
-        float fadeBot = pow(max(0.0001, smoothstep(0.0, 0.85, vUv.y)), 1.35);
+        float fadeTop = smoothstep(1.0, 0.86, vUv.y);
+        float fadeBot = pow(max(0.0001, smoothstep(0.0, 0.88, vUv.y)), 1.55);
 
         // 細かな光の筋の揺らぎ
         float streak = 0.78 + 0.22 * sin(vUv.x * 18.0 + uPhase + uTime * 0.25);
         float pulse = 1.0 + sin(uTime * ${ARENA_LOOK_CFG.GODRAY.PULSE_SPEED.toFixed(2)} + uPhase) * uPulseAmp;
 
         // 視線が板に対して浅い角度になった時に自然消滅させ、断面感をなくす
-        float grazing = pow(max(0.0001, abs(dot(normalize(vViewNormal), normalize(vViewDir)))), 0.65);
+        float grazing = pow(max(0.0001, abs(dot(normalize(vViewNormal), normalize(vViewDir)))), 0.75);
 
-        float alpha = edgeX * fadeTop * fadeBot * streak * pulse * grazing * uOpacity * uQualityOpacity;
-        if (alpha < 0.002) discard;
+        // カメラが光筋の至近距離（天井張り付き時等）に入った時の白霞を防止
+        float nearFade = smoothstep(4.5, 14.0, vViewDist);
+
+        float alpha = edgeX * fadeTop * fadeBot * streak * pulse * grazing * nearFade * uOpacity * uQualityOpacity;
+        if (alpha < 0.0015) discard;
         gl_FragColor = vec4(uColor, alpha);
       }
     `,
@@ -664,7 +670,7 @@ export function buildDreamToylandArena(scene, renderer) {
     new THREE.MeshStandardMaterial({
       color: 0xfff3a1,
       emissive: 0xffe066,
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 2.5,
       roughness: 0.2,
     })
   );
@@ -896,10 +902,9 @@ export function buildDreamToylandArena(scene, renderer) {
   // ===== 8. 天窓ゴッドレイ＆空気中に舞う光の埃パーティクル =====
   const godRayMaterials = [];
   const dreamRaySpecs = [
-    { origin: new THREE.Vector3(-34, H - 0.8, -22), target: new THREE.Vector3(-4, 0.5, -2), wt: 5.5, wb: 11.5, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY, phase: 0.0 },
-    { origin: new THREE.Vector3(-24, H - 0.8, -14), target: new THREE.Vector3(6, 0.5, 6),   wt: 5.8, wb: 12.2, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY * 1.05, phase: 1.7 },
-    { origin: new THREE.Vector3(-30, H - 0.8, -6),  target: new THREE.Vector3(-2, 0.5, 14), wt: 4.8, wb: 10.4, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY * 0.9, phase: 3.1 },
-    { origin: new THREE.Vector3(-18, H - 0.8, -28), target: new THREE.Vector3(12, 0.5, -8), wt: 4.6, wb: 9.8,  op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY * 0.88, phase: 4.6 },
+    { origin: new THREE.Vector3(-34, H - 0.8, -24), target: new THREE.Vector3(-12, 0.5, -10), wt: 3.8, wb: 7.4, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY, phase: 0.0 },
+    { origin: new THREE.Vector3(-22, H - 0.8, -14), target: new THREE.Vector3(2, 0.5, 4),     wt: 4.0, wb: 7.8, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY * 1.05, phase: 1.9 },
+    { origin: new THREE.Vector3(-28, H - 0.8, 4),   target: new THREE.Vector3(-6, 0.5, 20),   wt: 3.6, wb: 7.0, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY * 0.92, phase: 3.7 },
   ];
   for (const rs of dreamRaySpecs) {
     const shaft = createGodRayShaft({
@@ -1086,7 +1091,7 @@ export function buildToyboxArena(scene, renderer) {
   const fixtureRim = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, 0.45, 32), trimMat);
   const fixtureDome = new THREE.Mesh(
     new THREE.CylinderGeometry(2.8, 2.8, 0.38, 32),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d1, emissiveIntensity: 1.5, roughness: 0.3 })
+    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d1, emissiveIntensity: 2.5, roughness: 0.3 })
   );
   fixtureDome.position.y = -0.15;
   lightFixtureGroup.add(fixtureRim, fixtureDome);
@@ -1096,7 +1101,7 @@ export function buildToyboxArena(scene, renderer) {
   winGroup.position.set(-hw + 0.08, 14.5, -5);
   const winGlass = new THREE.Mesh(
     new THREE.PlaneGeometry(13, 9.5),
-    new THREE.MeshStandardMaterial({ color: 0xdff5ff, emissive: 0xfff5db, emissiveIntensity: 1.35, roughness: 0.1 })
+    new THREE.MeshStandardMaterial({ color: 0xdff5ff, emissive: 0xfff5db, emissiveIntensity: 2.45, roughness: 0.1 })
   );
   winGlass.rotation.y = Math.PI / 2;
   winGroup.add(winGlass);
