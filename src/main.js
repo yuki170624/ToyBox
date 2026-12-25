@@ -9,6 +9,7 @@ import { PeerNetwork, normalizeRoomCode } from './network.js';
 import { HudManager } from './hud.js';
 import { sound } from './audio.js';
 import { keybinds, KEYBIND_META } from './keybinds.js';
+import { HitStop, JUICE_CFG } from './juice.js';
 import {
   PLAYER_CFG,
   TURF_CFG,
@@ -43,6 +44,7 @@ const arenaPaint = new ArenaPaintManager(scene);
 arenaPaint.paintScale = arena.stageCfg.paintScale;
 const projectiles = new ProjectileManager(scene);
 const figEffects = new FigureEffectsManager(scene);
+const hitStop = new HitStop();
 const hud = new HudManager();
 const net = new PeerNetwork();
 
@@ -378,7 +380,9 @@ function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = ''
   state.matchOver = false;
   player.enabled = false;
   player.setScoping(false);
+  player.resetJuice();
   player.exitPointerLock();
+  hitStop.reset();
   hud.setScope(false);
   hud.setResumeHint(false);
 
@@ -437,6 +441,7 @@ function startNpcMatch(diffKey) {
   npc.setGameRule(state.rule);
 
   projectiles.clearAll();
+  hitStop.reset();
   player.enabled = true;
   player.reset(arena.spawnPoints[0]);
   npc.reset(arena.spawnPoints[1]);
@@ -480,6 +485,7 @@ function startPracticeMode() {
   enemyFigure.root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ps.dummyYaw);
 
   projectiles.clearAll();
+  hitStop.reset();
   player.enabled = true;
   player.reset(ps.playerSpawn);
   syncPlayerFigure(0.016);
@@ -535,6 +541,7 @@ function startOnlineMatch(role, roomCode, config = null) {
   const oppSpawn = arena.spawnPoints[role === 'host' ? 1 : 0];
 
   projectiles.clearAll();
+  hitStop.reset();
   player.enabled = true;
   player.reset(mySpawn);
   syncPlayerFigure(0.016);
@@ -573,7 +580,9 @@ function returnToTitle() {
   state.matchOver = false;
   player.enabled = false;
   player.setScoping(false);
+  player.resetJuice();
   player.exitPointerLock();
+  hitStop.reset();
   enemyFigure.setVisible(false);
   projectiles.clearAll();
   arenaPaint.clear();
@@ -586,7 +595,9 @@ function triggerMatchEnd(playerWon, detail, customScoreText = null) {
   state.matchOver = true;
   player.enabled = false;
   player.setScoping(false);
+  player.resetJuice();
   player.exitPointerLock();
+  hitStop.reset();
   hud.setScope(false);
   hud.setResumeHint(false);
   hud.showResult(playerWon, state.playerScore, state.enemyScore, detail);
@@ -606,6 +617,7 @@ function finishTurfMatch() {
     : `ナワバリバトル敗北… あなたの塗りエリア: ${stats.playerCells} pt / 相手: ${stats.enemyCells} pt（キル ${state.playerScore}-${state.enemyScore}）`;
 
   state.matchOver = true;
+  hitStop.reset();
   setTimeout(() => {
     if (state.mode !== 'title') {
       triggerMatchEnd(won, detail, scoreLabel);
@@ -622,6 +634,7 @@ function handlePlayerKilled(bounces, zone) {
   hud.setScope(false);
   hud.setHp(0);
   hud.flashDamage();
+  player.addTrauma(JUICE_CFG.TRAUMA.KILLED);
   sound.playShatter();
   figEffects.spawnShatter(playerFigure, player.up.clone().negate());
 
@@ -649,6 +662,8 @@ function handlePlayerKilled(bounces, zone) {
 
 function handleEnemyKilled(bounces, zone) {
   sound.playShatter();
+  player.addTrauma(JUICE_CFG.TRAUMA.KILL);
+  hitStop.trigger(JUICE_CFG.HITSTOP.KILL_MS);
   const downVec = state.mode === 'npc' ? npc.up.clone().negate() : remote.up.clone().negate();
   figEffects.spawnShatter(enemyFigure, downVec);
   enemyFigure.setVisible(false);
@@ -885,6 +900,7 @@ net.onMessage = (msg) => {
     player.hp = Math.max(0, player.hp - msg.damage);
     hud.setHp(player.hp);
     hud.flashDamage();
+    player.addTrauma(JUICE_CFG.TRAUMA.DAMAGED);
     sound.playHit(msg.zone === 'head', msg.bounces);
     if (player.hp <= 0) {
       handlePlayerKilled(msg.bounces, msg.zone);
@@ -1080,14 +1096,19 @@ const sensSliderEl = document.getElementById('sens-slider');
 const sensValueEl = document.getElementById('sens-value');
 const adsSensSliderEl = document.getElementById('ads-sens-slider');
 const adsSensValueEl = document.getElementById('ads-sens-value');
+const shakeSliderEl = document.getElementById('shake-slider');
+const shakeValueEl = document.getElementById('shake-value');
 
 function syncSensitivityUI() {
   const s = keybinds.getSensitivity();
   const ads = keybinds.getAdsSensitivity();
+  const shakePct = Math.round(keybinds.getCameraShake() * 100);
   if (sensSliderEl) sensSliderEl.value = String(s);
   if (sensValueEl) sensValueEl.textContent = s.toFixed(2);
   if (adsSensSliderEl) adsSensSliderEl.value = String(ads);
   if (adsSensValueEl) adsSensValueEl.textContent = `${ads.toFixed(2)}x`;
+  if (shakeSliderEl) shakeSliderEl.value = String(shakePct);
+  if (shakeValueEl) shakeValueEl.textContent = `${shakePct}%`;
 }
 
 sensSliderEl?.addEventListener('input', () => {
@@ -1096,6 +1117,11 @@ sensSliderEl?.addEventListener('input', () => {
 
 adsSensSliderEl?.addEventListener('input', () => {
   keybinds.setAdsSensitivity(parseFloat(adsSensSliderEl.value));
+});
+
+shakeSliderEl?.addEventListener('input', () => {
+  const pct = parseFloat(shakeSliderEl.value);
+  keybinds.setCameraShake(Number.isFinite(pct) ? pct / 100 : 1.0);
 });
 
 function renderKeybindList() {
@@ -1200,6 +1226,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' || e.code === 'KeyP') {
     if (!state.paused) {
       state.paused = true;
+      hitStop.reset();
       player.setScoping(false);
       player.exitPointerLock();
       hud.setScope(false);
@@ -1216,6 +1243,7 @@ window.addEventListener('keydown', (e) => {
     camera.getWorldDirection(baseDir);
     const wCfg = player.getWeapon();
     const dirs = computeWeaponShotDirections(baseDir, player.visualUp, wCfg, 1.0);
+    player.applyWeaponRecoil(wCfg);
     hud.pulseCrosshair();
     sound.playShoot(wCfg.id, 0);
     for (const d of dirs) {
@@ -1253,6 +1281,7 @@ window.__TOYBOX__ = {
   playerFigure,
   enemyFigure,
   projectiles,
+  hitStop,
   net,
   state,
   WEAPONS,
@@ -1264,10 +1293,11 @@ let elapsed = 0;
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  elapsed += dt;
+  const realDt = Math.min(clock.getDelta(), 0.05);
+  elapsed += realDt;
 
   if (state.mode === 'title') {
+    hitStop.reset();
     const isDream = arena.stageId === 'dreamland';
     const orbitR = isDream ? 33.5 : 18.5;
     const baseH = isDream ? 15.5 : 8.0;
@@ -1278,22 +1308,28 @@ function animate() {
       Math.sin(elapsed * 0.12) * orbitR
     );
     camera.lookAt(0, lookY, 0);
-    figEffects.update(dt);
-    hud.update(dt);
+    figEffects.update(realDt);
+    hud.update(realDt);
     renderer.render(scene, camera);
     return;
   }
 
+  // ヒットストップ：演出用 visualDt と 物理用 physicsDt を分離
+  // オンライン時は物理・ネット送信を止めず、ローカル描画・演出のみに適用する
+  const visualDt = (!state.paused && !state.matchOver) ? hitStop.update(realDt) : realDt;
+  const isOnline = state.mode === 'online';
+  const physicsDt = isOnline ? realDt : visualDt;
+
   if (!state.paused && !state.matchOver) {
-    // ナワバリバトル：制限時間カウントダウン＆リアルタイム塗りゲージ更新
+    // ナワバリバトル：制限時間カウントダウン＆リアルタイム塗りゲージ更新（実時間で進行）
     if (state.rule === 'turf') {
       const stats = arenaPaint.getTurfStats();
       if (state.mode === 'npc' || state.mode === 'online') {
-        state.turfTimeLeft = Math.max(0, state.turfTimeLeft - dt);
+        state.turfTimeLeft = Math.max(0, state.turfTimeLeft - realDt);
         hud.setTurfProgress(state.turfTimeLeft, stats.playerPct, stats.enemyPct);
 
         if (state.mode === 'online' && state.localRole === 'host' && net.connected) {
-          state.turfSyncAccum += dt;
+          state.turfSyncAccum += realDt;
           if (state.turfSyncAccum >= 1.0) {
             state.turfSyncAccum = 0;
             net.send({ type: 'turfSync', timeLeft: state.turfTimeLeft });
@@ -1309,10 +1345,11 @@ function animate() {
       }
     }
 
-    // リスポーンタイマー処理
+    // リスポーンタイマー処理（実時間で進行）
     if (state.playerRespawnTimer > 0) {
-      state.playerRespawnTimer -= dt;
+      state.playerRespawnTimer -= realDt;
       if (state.playerRespawnTimer <= 0) {
+        hitStop.reset();
         playerFigure.clearPaint();
         player.reset(getSafeSpawn(false));
         hud.setHp(player.hp);
@@ -1320,7 +1357,7 @@ function animate() {
       }
     }
     if (state.enemyRespawnTimer > 0) {
-      state.enemyRespawnTimer -= dt;
+      state.enemyRespawnTimer -= realDt;
       if (state.enemyRespawnTimer <= 0) {
         if (state.mode === 'npc') {
           npc.reset(getSafeSpawn(true));
@@ -1332,9 +1369,9 @@ function animate() {
       }
     }
 
-    // プレイヤー更新
-    player.update(dt, arena.colliders, arena.raycastMeshes);
-    syncPlayerFigure(dt);
+    // プレイヤー更新（物理は physicsDt、カメラ・ビューモデル演出は visualDt、シェイク減衰は realDt）
+    player.update(physicsDt, arena.colliders, arena.raycastMeshes, visualDt, realDt);
+    syncPlayerFigure(visualDt);
     hud.setGravity(player.up, player.gravityCooldown);
     hud.setDodge(player.dodgeCooldown);
     hud.setScope(player.isScoping);
@@ -1346,7 +1383,7 @@ function animate() {
         .addScaledVector(player.up, (player.crouching ? PLAYER_CFG.CROUCH_HEIGHT : PLAYER_CFG.STAND_HEIGHT) * 0.55);
 
       npc.update(
-        dt,
+        physicsDt,
         arena,
         {
           center: playerCenter,
@@ -1385,10 +1422,10 @@ function animate() {
         dodgeAmount: dodgeDemo ? 1.0 : 0.0,
         dodgeDirX: dodgeDemo ? (Math.floor(elapsed / 5.5) % 2 === 0 ? 1 : -1) : 0,
         dodgeDirZ: 0,
-        dt,
+        dt: visualDt,
       });
     } else if (state.mode === 'online') {
-      const alpha = 1 - Math.exp(-15 * dt);
+      const alpha = 1 - Math.exp(-15 * realDt);
       enemyFigure.root.position.lerp(remote.targetPos, alpha);
       enemyFigure.root.quaternion.slerp(remote.targetQuat, alpha);
       enemyFigure.updateAnimation({
@@ -1400,12 +1437,12 @@ function animate() {
         dodgeAmount: remote.dodge,
         dodgeDirX: remote.dodgeX,
         dodgeDirZ: remote.dodgeZ,
-        dt,
+        dt: visualDt,
         onLand: () => figEffects.spawnMagnetLanding(enemyFigure.root.position, remote.up),
       });
       enemyFigure.root.updateMatrixWorld(true);
 
-      state.netSendAccum += dt;
+      state.netSendAccum += realDt;
       if (state.netSendAccum >= 1 / 30 && net.connected) {
         state.netSendAccum = 0;
         const bq = player.getBodyQuaternion();
@@ -1431,7 +1468,7 @@ function animate() {
 
     // 弾丸＆跳弾ヒット判定＋フィールド全面ペイント更新
     projectiles.update(
-      dt,
+      physicsDt,
       arena.raycastMeshes,
       (ownerId) => {
         if (ownerId === 'player') {
@@ -1452,6 +1489,10 @@ function animate() {
           }
 
           sound.playHit(hit.zone === 'head', hit.bounces);
+          // 命中確定ヒットストップ（2反射以上 70ms / 1反射 45ms。キル時は handleEnemyKilled で 110ms に上書き）
+          hitStop.trigger(
+            hit.bounces >= 2 ? JUICE_CFG.HITSTOP.MULTI_BOUNCE_MS : JUICE_CFG.HITSTOP.HIT_MS
+          );
           const tag = hit.zone === 'head'
             ? ' HEADSHOT'
             : hit.zone === 'splash'
@@ -1490,14 +1531,22 @@ function animate() {
           player.hp = Math.max(0, player.hp - hit.damage);
           hud.setHp(player.hp);
           hud.flashDamage();
+          player.addTrauma(JUICE_CFG.TRAUMA.DAMAGED);
           if (player.hp <= 0) {
             handlePlayerKilled(hit.bounces, hit.zone);
           }
         }
       },
-      // 床・壁・天井・積み木・ブロックなどすべての着弾箇所をリアルペンキで塗装！
+      // 床・壁・天井・積み木・ブロックなどすべての着弾箇所をリアルペンキで塗装＆近距離着弾トラウマ
       (surfaceHit) => {
         arenaPaint.paintSurface(surfaceHit);
+        if (player.alive && surfaceHit && surfaceHit.point) {
+          const dist = surfaceHit.point.distanceTo(camera.position);
+          if (dist < JUICE_CFG.TRAUMA.NEARBY_RADIUS) {
+            const falloff = 1 - dist / JUICE_CFG.TRAUMA.NEARBY_RADIUS;
+            player.addTrauma(JUICE_CFG.TRAUMA.NEARBY_IMPACT * falloff);
+          }
+        }
       },
       // スマート・バウンス（跳弾マグネット補正）＆1反射以上ペンキ飛沫ダメージ用の敵位置情報
       (ownerId) => {
@@ -1523,8 +1572,8 @@ function animate() {
     );
   }
 
-  figEffects.update(dt);
-  hud.update(dt);
+  figEffects.update(visualDt);
+  hud.update(realDt);
   renderer.render(scene, camera);
 }
 

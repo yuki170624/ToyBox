@@ -2038,6 +2038,10 @@ kbd {
   gap: 6px;
 }
 
+.sens-row-full {
+  grid-column: 1 / -1;
+}
+
 .sens-label-row {
   display: flex;
   align-items: center;
