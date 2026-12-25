@@ -669,7 +669,7 @@
             <div class="ctrl-item"><span class="ctrl-keys"><kbd>左クリック</kbd></span><span>射撃</span></div>
             <div class="ctrl-item"><span class="ctrl-keys"><kbd data-bind-label="weapon1">1</kbd>〜<kbd data-bind-label="weapon3">3</kbd></span><span>3武器切替</span></div>
           </div>
-          <button id="btn-open-settings" type="button" class="btn btn-ghost btn-keybind-trigger">⚙ 設定（キー・感度・音量）</button>
+          <button id="btn-open-settings" type="button" class="btn btn-ghost btn-keybind-trigger">⚙ キー・音量・画質設定</button>
         </div>
       </div>
 
@@ -788,17 +788,17 @@
         </div>
         <div class="pause-actions">
           <button id="btn-resume-game" class="btn primary">ゲームに戻る</button>
-          <button id="btn-pause-settings" class="btn btn-ghost">⚙ 設定（キー・感度・音量）</button>
+          <button id="btn-pause-settings" class="btn btn-ghost">⚙ キー・音量・画質設定</button>
           <button id="btn-restart-match" class="btn btn-accent">最初からリマッチ</button>
           <button id="btn-back-title" class="btn btn-ghost">タイトル画面へ戻る</button>
         </div>
       </div>
 
-      <!-- キー配置・マウス感度・サウンド音量カスタマイズ画面 -->
+      <!-- キー配置・マウス感度・サウンド音量・画質カスタマイズ画面 -->
       <div id="menu-settings" class="menu-section hidden">
         <div class="section-head">
-          <span class="section-label">CONTROLS &amp; AUDIO</span>
-          <span class="section-pill">自動保存・立体音響対応</span>
+          <span class="section-label">CONTROLS / AUDIO / GRAPHICS</span>
+          <span class="section-pill">自動保存・自動FPS最適化</span>
         </div>
 
         <!-- マウス感度・表示スライダー -->
@@ -855,6 +855,20 @@
               <span id="ui-vol-value" class="sens-val">80%</span>
             </div>
             <input id="ui-vol-slider" class="toy-slider slider-ui" type="range" min="0" max="100" step="5" value="80" />
+          </div>
+        </div>
+
+        <!-- 画質プリセット（低 / 中 / 高 / 自動：直近2秒平均50fps未満で自動最適化） -->
+        <div class="quality-panel" aria-label="画質設定">
+          <div class="quality-head">
+            <span class="sens-name">画質（ポストプロセス・影・光の筋）</span>
+            <span id="quality-status-badge" class="sens-val">自動（現在: 高）</span>
+          </div>
+          <div class="quality-btn-row" role="group" aria-label="画質レベル選択">
+            <button type="button" class="btn btn-quality" data-quality="low">低</button>
+            <button type="button" class="btn btn-quality" data-quality="medium">中</button>
+            <button type="button" class="btn btn-quality" data-quality="high">高</button>
+            <button type="button" class="btn btn-quality active" data-quality="auto">自動</button>
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { buildArena } from './arena.js';
+import { buildArena, applyArenaQuality, disposeArena } from './arena.js';
+import { PostProcessManager } from './postprocess.js';
 import { ArenaPaintManager } from './paint.js';
 import { ProjectileManager, computeWeaponShotDirections } from './weapons.js';
 import { ActionFigure, FigureEffectsManager } from './character.js';
@@ -88,6 +89,10 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 scene.add(camera);
 
 let arena = buildArena(scene, renderer, 'dreamland');
+const postProcess = new PostProcessManager(renderer, scene, camera, {
+  initialMode: keybinds.getGraphicsQuality(),
+});
+applyArenaQuality(arena, postProcess.getPreset());
 const arenaPaint = new ArenaPaintManager(scene);
 arenaPaint.paintScale = arena.stageCfg.paintScale;
 const projectiles = new ProjectileManager(scene);
@@ -477,10 +482,12 @@ function switchStage(stageId) {
   });
   if (arena.stageId === nextId) return;
   scene.remove(arena.arenaGroup);
+  disposeArena(arena);
   arenaPaint.clear();
   projectiles.clearAll();
   figEffects.clearAll();
   arena = buildArena(scene, renderer, nextId);
+  applyArenaQuality(arena, postProcess.getPreset());
   arenaPaint.paintScale = arena.stageCfg.paintScale;
   if (state.mode === 'title') {
     stageTitleDiorama();
@@ -829,6 +836,7 @@ function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = ''
   hud.clearKillFeed();
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
+  postProcess.resetEffects();
   hud.setScope(false);
   hud.setResumeHint(false);
   stageTitleDiorama();
@@ -908,6 +916,7 @@ function startNpcMatch(diffKey) {
   hud.clearKillFeed();
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
+  postProcess.resetEffects();
   player.reset(arena.spawnPoints[0]);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -966,6 +975,7 @@ function startPracticeMode() {
   hud.clearKillFeed();
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
+  postProcess.resetEffects();
   player.reset(ps.playerSpawn);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -1038,6 +1048,7 @@ function startOnlineMatch(role, roomCode, config = null) {
   hud.clearKillFeed();
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
+  postProcess.resetEffects();
   player.reset(mySpawn);
   playerFigure.playPose(null);
   playerFigure.triggerSpawn();
@@ -1098,6 +1109,7 @@ function returnToTitle() {
   hud.clearKillFeed();
   hud.resetCooldownTrackers();
   sound.resetLowHpAudio();
+  postProcess.resetEffects();
   hud.setScope(false);
   hud.setResumeHint(false);
   stageTitleDiorama();
@@ -1114,6 +1126,7 @@ function triggerMatchEnd(playerWon, detail, customScoreText = null) {
   hitStop.reset();
   hud.clearCombatVfx();
   sound.resetLowHpAudio();
+  postProcess.resetEffects();
   stageResultDiorama(playerWon);
   hud.setScope(false);
   hud.setResumeHint(false);
@@ -1160,6 +1173,7 @@ function handlePlayerKilled(bounces, zone, weaponName = '', weaponId = 'ar') {
   hud.setLowHpState(0, false, false);
   sound.resetLowHpAudio();
   hud.flashDamage();
+  postProcess.triggerDamagePulse(1.25);
   player.addTrauma(JUICE_CFG.TRAUMA.KILLED);
   sound.playShatter(null, true);
   figEffects.spawnShatter(playerFigure, player.up.clone().negate());
@@ -1509,6 +1523,7 @@ net.onMessage = (msg) => {
     player.hp = Math.max(0, player.hp - msg.damage);
     hud.setHp(player.hp);
     hud.flashDamage();
+    postProcess.triggerDamagePulse(msg.zone === 'head' ? 1.15 : 0.82);
     if (hitDirWorld) {
       hud.showDamageDirection({
         incomingDirWorld: hitDirWorld,
@@ -1732,6 +1747,35 @@ const sfxVolSliderEl = document.getElementById('sfx-vol-slider');
 const sfxVolValueEl = document.getElementById('sfx-vol-value');
 const uiVolSliderEl = document.getElementById('ui-vol-slider');
 const uiVolValueEl = document.getElementById('ui-vol-value');
+const qualityStatusBadgeEl = document.getElementById('quality-status-badge');
+const qualityButtons = Array.from(document.querySelectorAll('.btn-quality'));
+
+function refreshQualityUiDisplay() {
+  const mode = keybinds.getGraphicsQuality();
+  for (const btn of qualityButtons) {
+    btn.classList.toggle('active', btn.getAttribute('data-quality') === mode);
+  }
+  if (qualityStatusBadgeEl) {
+    qualityStatusBadgeEl.textContent = postProcess.getStatusSummary();
+  }
+}
+
+function syncQualityUI() {
+  postProcess.setQualityMode(keybinds.getGraphicsQuality());
+  refreshQualityUiDisplay();
+}
+
+postProcess.onQualityApplied = (_effQuality, preset) => {
+  applyArenaQuality(arena, preset);
+  refreshQualityUiDisplay();
+};
+
+for (const btn of qualityButtons) {
+  btn.addEventListener('click', () => {
+    const q = btn.getAttribute('data-quality') || 'auto';
+    keybinds.setGraphicsQuality(q);
+  });
+}
 
 function syncSensitivityUI() {
   const s = keybinds.getSensitivity();
@@ -1763,6 +1807,7 @@ function syncSensitivityUI() {
 
   hud.setHudScale(hudScale);
   sound.setVolumes({ bgm: bgmVol, sfx: sfxVol, ui: uiVol });
+  syncQualityUI();
 }
 
 sensSliderEl?.addEventListener('input', () => {
@@ -1834,7 +1879,12 @@ menuOverlayEl?.addEventListener('click', (e) => {
   const id = btn.id || '';
   if (id.includes('back') || id.includes('title') || id.includes('reset')) {
     sound.playUiClick('back');
-  } else if (btn.classList.contains('btn-stage') || btn.classList.contains('btn-rule') || id === 'btn-loadout-random') {
+  } else if (
+    btn.classList.contains('btn-stage') ||
+    btn.classList.contains('btn-rule') ||
+    btn.classList.contains('btn-quality') ||
+    id === 'btn-loadout-random'
+  ) {
     sound.playUiClick('toggle');
   } else {
     sound.playUiClick('confirm');
@@ -1996,7 +2046,14 @@ renderer.domElement.addEventListener('click', () => {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  postProcess.setSize(window.innerWidth, window.innerHeight);
+  applyArenaQuality(arena, postProcess.getPreset());
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    postProcess.notifyVisibilityResume();
+  }
 });
 
 window.__TOYBOX__ = {
@@ -2009,6 +2066,7 @@ window.__TOYBOX__ = {
   playerFigure,
   enemyFigure,
   projectiles,
+  postProcess,
   hitStop,
   net,
   state,
@@ -2019,11 +2077,39 @@ window.__TOYBOX__ = {
 stageTitleDiorama();
 const clock = new THREE.Clock();
 let elapsed = 0;
+let qualityBadgeAccum = 0;
+
+function renderLookFrame(dt, { tiltShift = false, lowHpActive = false, lowHpIntensity = 0 } = {}) {
+  const reduced = prefersReducedMotion();
+  arena.updateAtmosphere?.(elapsed, reduced);
+  const compHue = typeof state.playerColor?.hue === 'number'
+    ? (state.playerColor.hue + 180) % 360
+    : 0;
+  postProcess.update(dt, {
+    tiltShiftActive: tiltShift,
+    lowHpActive,
+    lowHpIntensity,
+    lowHpCompHue: compHue,
+    reducedMotion: reduced,
+  });
+  postProcess.render();
+}
 
 function animate() {
   requestAnimationFrame(animate);
-  const realDt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = clock.getDelta();
+  postProcess.recordFrame(rawDt, !document.hidden);
+  const realDt = Math.min(rawDt, 0.05);
   elapsed += realDt;
+
+  // 設定画面表示中は自動画質ステータスバッジ（現在ランク＆FPS）を0.5秒ごとに更新
+  if (hud._currentScreen === 'settings' && qualityStatusBadgeEl) {
+    qualityBadgeAccum += realDt;
+    if (qualityBadgeAccum >= 0.5) {
+      qualityBadgeAccum = 0;
+      qualityStatusBadgeEl.textContent = postProcess.getStatusSummary();
+    }
+  }
 
   if (state.mode === 'title') {
     hitStop.reset();
@@ -2050,7 +2136,7 @@ function animate() {
     sound.updateBgm(realDt);
     figEffects.update(realDt, arena.raycastMeshes);
     hud.update(realDt);
-    renderer.render(scene, camera);
+    renderLookFrame(realDt, { tiltShift: true });
     return;
   }
 
@@ -2071,7 +2157,7 @@ function animate() {
     enemyFigure.updateAnimation({ dt: realDt });
     figEffects.update(realDt, arena.raycastMeshes);
     hud.update(realDt, camera);
-    renderer.render(scene, camera);
+    renderLookFrame(realDt, { tiltShift: false });
     return;
   }
 
@@ -2109,6 +2195,7 @@ function animate() {
       state.playerRespawnTimer -= realDt;
       if (state.playerRespawnTimer <= 0) {
         hitStop.reset();
+        postProcess.resetEffects();
         playerFigure.clearPaint();
         player.reset(getSafeSpawn(false));
         playerFigure.triggerSpawn();
@@ -2407,6 +2494,7 @@ function animate() {
           player.hp = Math.max(0, player.hp - hit.damage);
           hud.setHp(player.hp);
           hud.flashDamage();
+          postProcess.triggerDamagePulse(hit.zone === 'head' ? 1.15 : 0.82);
           if (hitDirWorld) {
             hud.showDamageDirection({
               incomingDirWorld: hitDirWorld,
@@ -2497,7 +2585,11 @@ function animate() {
 
   figEffects.update(visualDt, arena.raycastMeshes);
   hud.update(realDt, camera);
-  renderer.render(scene, camera);
+  renderLookFrame(realDt, {
+    tiltShift: state.resultShowcaseActive,
+    lowHpActive: lowHp.active,
+    lowHpIntensity: lowHp.intensity,
+  });
 }
 
 animate();

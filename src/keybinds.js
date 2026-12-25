@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = {
   bgmVolume: 0.65,
   sfxVolume: 0.85,
   uiVolume: 0.8,
+  graphicsQuality: 'auto', // 'low' | 'medium' | 'high' | 'auto'
 };
 
 export const DEFAULT_KEYBINDS = {
@@ -114,6 +115,14 @@ export class KeybindManager {
           if (typeof parsedSet.uiVolume === 'number' && Number.isFinite(parsedSet.uiVolume)) {
             this.settings.uiVolume = Math.min(1.0, Math.max(0.0, parsedSet.uiVolume));
           }
+          if (
+            parsedSet.graphicsQuality === 'low' ||
+            parsedSet.graphicsQuality === 'medium' ||
+            parsedSet.graphicsQuality === 'high' ||
+            parsedSet.graphicsQuality === 'auto'
+          ) {
+            this.settings.graphicsQuality = parsedSet.graphicsQuality;
+          }
         }
       }
     } catch {
@@ -208,6 +217,18 @@ export class KeybindManager {
     const raw = Number(val);
     const n = Number.isFinite(raw) ? Math.min(1.0, Math.max(0.0, raw)) : DEFAULT_SETTINGS.uiVolume;
     this.settings.uiVolume = Math.round(n * 100) / 100;
+    this.save();
+    this._emit();
+  }
+
+  getGraphicsQuality() {
+    return this.settings.graphicsQuality || 'auto';
+  }
+
+  setGraphicsQuality(val) {
+    const next = val === 'low' || val === 'medium' || val === 'high' || val === 'auto' ? val : 'auto';
+    if (this.settings.graphicsQuality === next) return;
+    this.settings.graphicsQuality = next;
     this.save();
     this._emit();
   }

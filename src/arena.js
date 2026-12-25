@@ -18,7 +18,363 @@ import {
   createStripedToyTexture,
 } from './textures.js';
 
+/**
+ * P6: アリーナのライティング・ソフトシャドウ・ゴッドレイ・埃パーティクル調整定数
+ */
+export const ARENA_LOOK_CFG = {
+  SHADOW: {
+    DREAMLAND_BIAS: -0.00038,
+    DREAMLAND_NORMAL_BIAS: 0.036,
+    TOYBOX_BIAS: -0.00035,
+    TOYBOX_NORMAL_BIAS: 0.028,
+    DEFAULT_RADIUS: 3.2,
+  },
+  GODRAY: {
+    COLOR_HEX: 0xfff3d1,
+    DREAMLAND_OPACITY: 0.13,
+    TOYBOX_OPACITY: 0.165,
+    PULSE_SPEED: 0.42,
+    PULSE_AMP: 0.11,
+  },
+  DUST: {
+    MAX_COUNT_DREAMLAND: 260,
+    MAX_COUNT_TOYBOX: 180,
+    COLOR_HEX: 0xfff8e2,
+    BASE_OPACITY: 0.48,
+    DRIFT_SPEED: 0.34,
+    SIZE_MIN: 2.2,
+    SIZE_MAX: 5.4,
+  },
+};
+
 let _sharedEnvTex = null;
+
+/**
+ * 窓・天窓から差し込む柔らかなゴッドレイ（ボリューメトリック風・視線角度フェード付き）
+ * 6方向重力でどの角度から見上げても板の断面が見えないカスタムシェーダー
+ */
+function createGodRayShaft({
+  origin,
+  target,
+  widthTop = 4.0,
+  widthBottom = 7.5,
+  opacity = 0.15,
+  colorHex = ARENA_LOOK_CFG.GODRAY.COLOR_HEX,
+  phase = 0,
+}) {
+  const dir = new THREE.Vector3().subVectors(target, origin);
+  const length = Math.max(1.0, dir.length());
+  const dirNorm = dir.clone().normalize();
+  const mid = new THREE.Vector3().addVectors(origin, target).multiplyScalar(0.5);
+
+  // 台形クロス平面（2枚直交）でどの方向から見ても柔らかい光の柱に見える
+  const makeTrapezoidPlane = (rotY) => {
+    const hwT = widthTop * 0.5;
+    const hwB = widthBottom * 0.5;
+    const hl = length * 0.5;
+    const c = Math.cos(rotY);
+    const s = Math.sin(rotY);
+    const pts = [
+      [-hwB, -hl, 0], [hwB, -hl, 0], [hwT, hl, 0],
+      [-hwB, -hl, 0], [hwT, hl, 0], [-hwT, hl, 0],
+    ];
+    const pos = new Float32Array(pts.length * 3);
+    const norm = new Float32Array(pts.length * 3);
+    const nx = s;
+    const nz = c;
+    for (let i = 0; i < pts.length; i++) {
+      const [px, py] = pts[i];
+      pos[i * 3] = px * c;
+      pos[i * 3 + 1] = py;
+      pos[i * 3 + 2] = -px * s;
+      norm[i * 3] = nx;
+      norm[i * 3 + 1] = 0;
+      norm[i * 3 + 2] = nz;
+    }
+    const uvs = new Float32Array([
+      0, 0,  1, 0,  1, 1,
+      0, 0,  1, 1,  0, 1,
+    ]);
+    return { pos, norm, uvs };
+  };
+
+  const p1 = makeTrapezoidPlane(0);
+  const p2 = makeTrapezoidPlane(Math.PI * 0.5);
+  const posAll = new Float32Array(p1.pos.length + p2.pos.length);
+  posAll.set(p1.pos, 0);
+  posAll.set(p2.pos, p1.pos.length);
+  const normAll = new Float32Array(p1.norm.length + p2.norm.length);
+  normAll.set(p1.norm, 0);
+  normAll.set(p2.norm, p1.norm.length);
+  const uvAll = new Float32Array(p1.uvs.length + p2.uvs.length);
+  uvAll.set(p1.uvs, 0);
+  uvAll.set(p2.uvs, p1.uvs.length);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(posAll, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normAll, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvAll, 2));
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uOpacity: { value: opacity },
+      uQualityOpacity: { value: 1.0 },
+      uTime: { value: 0 },
+      uPhase: { value: phase },
+      uPulseAmp: { value: ARENA_LOOK_CFG.GODRAY.PULSE_AMP },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vViewNormal;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewNormal = normalize(normalMatrix * normal);
+        vViewDir = normalize(-mvPos.xyz);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uQualityOpacity;
+      uniform float uTime;
+      uniform float uPhase;
+      uniform float uPulseAmp;
+
+      varying vec2 vUv;
+      varying vec3 vViewNormal;
+      varying vec3 vViewDir;
+
+      void main() {
+        // 横方向の柔らかいガウス減衰
+        float xDist = abs(vUv.x * 2.0 - 1.0);
+        float edgeX = pow(max(0.0001, 1.0 - xDist), 1.85);
+
+        // 縦方向（上端=1.0が窓/光源側、下端=0.0が床側）のフェード
+        float fadeTop = smoothstep(1.0, 0.88, vUv.y);
+        float fadeBot = pow(max(0.0001, smoothstep(0.0, 0.85, vUv.y)), 1.35);
+
+        // 細かな光の筋の揺らぎ
+        float streak = 0.78 + 0.22 * sin(vUv.x * 18.0 + uPhase + uTime * 0.25);
+        float pulse = 1.0 + sin(uTime * ${ARENA_LOOK_CFG.GODRAY.PULSE_SPEED.toFixed(2)} + uPhase) * uPulseAmp;
+
+        // 視線が板に対して浅い角度になった時に自然消滅させ、断面感をなくす
+        float grazing = pow(max(0.0001, abs(dot(normalize(vViewNormal), normalize(vViewDir)))), 0.65);
+
+        float alpha = edgeX * fadeTop * fadeBot * streak * pulse * grazing * uOpacity * uQualityOpacity;
+        if (alpha < 0.002) discard;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.copy(mid);
+  // ジオメトリの -Y 軸（上端 +Y → 下端 -Y）を光線進行方向 dirNorm に一致させる
+  const fromDown = new THREE.Vector3(0, -1, 0);
+  mesh.quaternion.setFromUnitVectors(fromDown, dirNorm);
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  return { mesh, mat };
+}
+
+/**
+ * 空気中をふわりと舞う光の埃パーティクル（GPU頂点シェーダー完結・CPU負荷ゼロ）
+ */
+function createDustMotes({ width, height, depth, count, sunFocusCenter, sunFocusRadius }) {
+  const positions = new Float32Array(count * 3);
+  const seeds = new Float32Array(count * 4); // x: phase, y: size, z: sunGlow, w: speed
+  const hw = width * 0.46;
+  const hd = depth * 0.46;
+
+  // 再現性のある軽量擬似乱数（ロードごとに綺麗に分布）
+  let s = Math.floor(width * 131 + depth * 37) >>> 0;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  for (let i = 0; i < count; i++) {
+    // 半分は太陽光の差し込むゾーン周辺に重点配置、残りは部屋全体へ
+    let x;
+    let y;
+    let z;
+    if (i < count * 0.55 && sunFocusCenter) {
+      x = sunFocusCenter.x + (rand() * 2 - 1) * sunFocusRadius;
+      y = 1.2 + rand() * (height - 3.0);
+      z = sunFocusCenter.z + (rand() * 2 - 1) * sunFocusRadius;
+      x = Math.max(-hw, Math.min(hw, x));
+      z = Math.max(-hd, Math.min(hd, z));
+    } else {
+      x = (rand() * 2 - 1) * hw;
+      y = 1.0 + rand() * (height - 2.4);
+      z = (rand() * 2 - 1) * hd;
+    }
+    positions[i * 3] = x;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = z;
+
+    let glow = 0.45;
+    if (sunFocusCenter) {
+      const dx = x - sunFocusCenter.x;
+      const dz = z - sunFocusCenter.z;
+      const d = Math.hypot(dx, dz) / Math.max(1, sunFocusRadius);
+      glow = Math.max(0.35, 1.25 - d * 0.72);
+    }
+
+    seeds[i * 4] = rand() * Math.PI * 2;
+    seeds[i * 4 + 1] = ARENA_LOOK_CFG.DUST.SIZE_MIN + rand() * (ARENA_LOOK_CFG.DUST.SIZE_MAX - ARENA_LOOK_CFG.DUST.SIZE_MIN);
+    seeds[i * 4 + 2] = glow;
+    seeds[i * 4 + 3] = 0.6 + rand() * 0.9;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 4));
+  geo.setDrawRange(0, count);
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color(ARENA_LOOK_CFG.DUST.COLOR_HEX) },
+      uTime: { value: 0 },
+      uOpacity: { value: ARENA_LOOK_CFG.DUST.BASE_OPACITY },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+      uMotionScale: { value: 1.0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 aSeed;
+      uniform float uTime;
+      uniform float uPixelRatio;
+      uniform float uMotionScale;
+
+      varying float vAlpha;
+
+      void main() {
+        float phase = aSeed.x;
+        float size = aSeed.y;
+        float glow = aSeed.z;
+        float spd = aSeed.w;
+
+        float t = uTime * ${ARENA_LOOK_CFG.DUST.DRIFT_SPEED.toFixed(2)} * spd * uMotionScale;
+        vec3 pos = position;
+        pos.x += sin(t + phase) * 0.55;
+        pos.y += cos(t * 0.72 + phase * 1.37) * 0.42;
+        pos.z += sin(t * 0.85 + phase * 2.11) * 0.55;
+
+        vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+        float dist = max(1.0, -mvPos.z);
+
+        // 近距離での目障り防止＆遠距離フェード
+        float nearFade = smoothstep(1.2, 4.2, dist);
+        float farFade = smoothstep(58.0, 20.0, dist);
+        float twinkle = 0.55 + 0.45 * sin(uTime * (1.2 + spd * 0.8) + phase * 3.1);
+
+        vAlpha = nearFade * farFade * twinkle * glow;
+        gl_PointSize = clamp((size * 24.0 * uPixelRatio) / dist, 1.5, 11.0);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying float vAlpha;
+
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float r = length(c) * 2.0;
+        if (r > 1.0) discard;
+        // 柔らかい丸ボケ（マクロ写真のホコリ玉）
+        float soft = pow(max(0.0001, 1.0 - r), 2.2);
+        float a = soft * vAlpha * uOpacity;
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(uColor, a);
+      }
+    `,
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.name = 'ArenaDustMotes';
+  points.frustumCulled = false;
+  points.renderOrder = 2;
+  return { points, mat, maxCount: count };
+}
+
+/**
+ * 画質プリセットをアリーナ（太陽光シャドウ解像度/柔らかさ・埃・ゴッドレイ）へ反映
+ */
+export function applyArenaQuality(arena, preset) {
+  if (!arena || !preset) return;
+  if (arena.sunLight) {
+    const sun = arena.sunLight;
+    sun.shadow.radius = preset.shadowRadius ?? ARENA_LOOK_CFG.SHADOW.DEFAULT_RADIUS;
+    const nextSize = preset.shadowSize || 2048;
+    if (sun.shadow.mapSize.x !== nextSize || sun.shadow.mapSize.y !== nextSize) {
+      sun.shadow.mapSize.set(nextSize, nextSize);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        sun.shadow.map = null;
+      }
+      sun.shadow.needsUpdate = true;
+    }
+  }
+  if (arena.dustPoints && arena.dustMaxCount) {
+    const drawCount = Math.max(16, Math.round(arena.dustMaxCount * (preset.dustRatio ?? 1.0)));
+    arena.dustPoints.geometry.setDrawRange(0, drawCount);
+  }
+  if (arena.dustMaterial?.uniforms?.uPixelRatio) {
+    arena.dustMaterial.uniforms.uPixelRatio.value = Math.min(window.devicePixelRatio || 1, preset.maxDpr || 2.0);
+  }
+  if (Array.isArray(arena.godRayMaterials)) {
+    const qOp = preset.godRayOpacity ?? 1.0;
+    for (let i = 0; i < arena.godRayMaterials.length; i++) {
+      arena.godRayMaterials[i].uniforms.uQualityOpacity.value = qOp;
+    }
+  }
+}
+
+/**
+ * ステージ切替時の安全なGPUリソース解放（ジオメトリ・マテリアル・テクスチャ・シャドウマップ）
+ */
+export function disposeArena(arena) {
+  if (!arena || !arena.arenaGroup) return;
+  const geos = new Set();
+  const mats = new Set();
+  const texs = new Set();
+
+  arena.arenaGroup.traverse((obj) => {
+    if (obj.geometry) geos.add(obj.geometry);
+    if (obj.material) {
+      if (Array.isArray(obj.material)) {
+        for (const m of obj.material) if (m) mats.add(m);
+      } else {
+        mats.add(obj.material);
+      }
+    }
+    if (obj.isLight && obj.shadow && obj.shadow.map) {
+      obj.shadow.map.dispose();
+      obj.shadow.map = null;
+    }
+  });
+
+  for (const m of mats) {
+    if (m.map && m.map !== _sharedEnvTex) texs.add(m.map);
+    if (m.roughnessMap && m.roughnessMap !== _sharedEnvTex) texs.add(m.roughnessMap);
+    if (m.normalMap && m.normalMap !== _sharedEnvTex) texs.add(m.normalMap);
+    m.dispose();
+  }
+  for (const t of texs) t.dispose();
+  for (const g of geos) g.dispose();
+}
 
 function ensureEnvironment(scene, renderer, bgColorHex, intensity = 0.68) {
   if (!_sharedEnvTex) {
@@ -209,8 +565,9 @@ export function buildDreamToylandArena(scene, renderer) {
   sun.shadow.camera.right = 52;
   sun.shadow.camera.top = 52;
   sun.shadow.camera.bottom = -52;
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.03;
+  sun.shadow.bias = ARENA_LOOK_CFG.SHADOW.DREAMLAND_BIAS;
+  sun.shadow.normalBias = ARENA_LOOK_CFG.SHADOW.DREAMLAND_NORMAL_BIAS;
+  sun.shadow.radius = ARENA_LOOK_CFG.SHADOW.DEFAULT_RADIUS;
   arenaGroup.add(sun);
   arenaGroup.add(sun.target);
 
@@ -536,6 +893,47 @@ export function buildDreamToylandArena(scene, renderer) {
     addMirror(m, m.frame, mirrorMat);
   }
 
+  // ===== 8. 天窓ゴッドレイ＆空気中に舞う光の埃パーティクル =====
+  const godRayMaterials = [];
+  const dreamRaySpecs = [
+    { origin: new THREE.Vector3(-34, H - 0.8, -22), target: new THREE.Vector3(-4, 0.5, -2), wt: 5.5, wb: 11.5, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY, phase: 0.0 },
+    { origin: new THREE.Vector3(-24, H - 0.8, -14), target: new THREE.Vector3(6, 0.5, 6),   wt: 5.8, wb: 12.2, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY * 1.05, phase: 1.7 },
+    { origin: new THREE.Vector3(-30, H - 0.8, -6),  target: new THREE.Vector3(-2, 0.5, 14), wt: 4.8, wb: 10.4, op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY * 0.9, phase: 3.1 },
+    { origin: new THREE.Vector3(-18, H - 0.8, -28), target: new THREE.Vector3(12, 0.5, -8), wt: 4.6, wb: 9.8,  op: ARENA_LOOK_CFG.GODRAY.DREAMLAND_OPACITY * 0.88, phase: 4.6 },
+  ];
+  for (const rs of dreamRaySpecs) {
+    const shaft = createGodRayShaft({
+      origin: rs.origin,
+      target: rs.target,
+      widthTop: rs.wt,
+      widthBottom: rs.wb,
+      opacity: rs.op,
+      phase: rs.phase,
+    });
+    arenaGroup.add(shaft.mesh);
+    godRayMaterials.push(shaft.mat);
+  }
+
+  const dust = createDustMotes({
+    width: W,
+    height: H,
+    depth: D,
+    count: ARENA_LOOK_CFG.DUST.MAX_COUNT_DREAMLAND,
+    sunFocusCenter: new THREE.Vector3(-6, H * 0.45, -4),
+    sunFocusRadius: 24,
+  });
+  arenaGroup.add(dust.points);
+
+  const updateAtmosphere = (elapsedSec, reducedMotion = false) => {
+    const motionScale = reducedMotion ? 0.2 : 1.0;
+    const t = elapsedSec * motionScale;
+    for (let i = 0; i < godRayMaterials.length; i++) {
+      godRayMaterials[i].uniforms.uTime.value = t;
+    }
+    dust.mat.uniforms.uTime.value = elapsedSec;
+    dust.mat.uniforms.uMotionScale.value = motionScale;
+  };
+
   arenaGroup.updateMatrixWorld(true);
 
   const spawnPoints = [
@@ -565,6 +963,12 @@ export function buildDreamToylandArena(scene, renderer) {
     bounceSurfaces,
     spawnPoints,
     practiceSetup,
+    sunLight: sun,
+    godRayMaterials,
+    dustPoints: dust.points,
+    dustMaterial: dust.mat,
+    dustMaxCount: dust.maxCount,
+    updateAtmosphere,
   };
 }
 
@@ -609,8 +1013,9 @@ export function buildToyboxArena(scene, renderer) {
   sun.shadow.camera.right = 30;
   sun.shadow.camera.top = 28;
   sun.shadow.camera.bottom = -28;
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.025;
+  sun.shadow.bias = ARENA_LOOK_CFG.SHADOW.TOYBOX_BIAS;
+  sun.shadow.normalBias = ARENA_LOOK_CFG.SHADOW.TOYBOX_NORMAL_BIAS;
+  sun.shadow.radius = ARENA_LOOK_CFG.SHADOW.DEFAULT_RADIUS;
   arenaGroup.add(sun);
   arenaGroup.add(sun.target);
 
@@ -795,6 +1200,47 @@ export function buildToyboxArena(scene, renderer) {
   ];
   for (const m of mirrorSpecs) addMirror(m, mirrorFrameMat, mirrorMat);
 
+  // ===== 西壁の窓（-hw, 14.5, -5）から差し込む柔らかなゴッドレイ＆空気中の埃 =====
+  const godRayMaterials = [];
+  const winRaySpecs = [
+    { origin: new THREE.Vector3(-hw + 0.35, 16.8, -8.2), target: new THREE.Vector3(3.2, 0.3, 4.6),  wt: 4.8, wb: 8.6, op: ARENA_LOOK_CFG.GODRAY.TOYBOX_OPACITY, phase: 0.0 },
+    { origin: new THREE.Vector3(-hw + 0.35, 16.8, -1.8), target: new THREE.Vector3(3.2, 0.3, 11.0), wt: 4.8, wb: 8.6, op: ARENA_LOOK_CFG.GODRAY.TOYBOX_OPACITY, phase: 1.5 },
+    { origin: new THREE.Vector3(-hw + 0.35, 12.2, -8.2), target: new THREE.Vector3(-3.8, 0.3, 0.5), wt: 4.5, wb: 7.8, op: ARENA_LOOK_CFG.GODRAY.TOYBOX_OPACITY * 0.9, phase: 2.9 },
+    { origin: new THREE.Vector3(-hw + 0.35, 12.2, -1.8), target: new THREE.Vector3(-3.8, 0.3, 6.8), wt: 4.5, wb: 7.8, op: ARENA_LOOK_CFG.GODRAY.TOYBOX_OPACITY * 0.9, phase: 4.3 },
+  ];
+  for (const rs of winRaySpecs) {
+    const shaft = createGodRayShaft({
+      origin: rs.origin,
+      target: rs.target,
+      widthTop: rs.wt,
+      widthBottom: rs.wb,
+      opacity: rs.op,
+      phase: rs.phase,
+    });
+    arenaGroup.add(shaft.mesh);
+    godRayMaterials.push(shaft.mat);
+  }
+
+  const dust = createDustMotes({
+    width: W,
+    height: H,
+    depth: D,
+    count: ARENA_LOOK_CFG.DUST.MAX_COUNT_TOYBOX,
+    sunFocusCenter: new THREE.Vector3(-7.5, 9.5, 0.5),
+    sunFocusRadius: 13.5,
+  });
+  arenaGroup.add(dust.points);
+
+  const updateAtmosphere = (elapsedSec, reducedMotion = false) => {
+    const motionScale = reducedMotion ? 0.2 : 1.0;
+    const t = elapsedSec * motionScale;
+    for (let i = 0; i < godRayMaterials.length; i++) {
+      godRayMaterials[i].uniforms.uTime.value = t;
+    }
+    dust.mat.uniforms.uTime.value = elapsedSec;
+    dust.mat.uniforms.uMotionScale.value = motionScale;
+  };
+
   arenaGroup.updateMatrixWorld(true);
 
   const spawnPoints = [
@@ -823,6 +1269,12 @@ export function buildToyboxArena(scene, renderer) {
     bounceSurfaces,
     spawnPoints,
     practiceSetup,
+    sunLight: sun,
+    godRayMaterials,
+    dustPoints: dust.points,
+    dustMaterial: dust.mat,
+    dustMaxCount: dust.maxCount,
+    updateAtmosphere,
   };
 }
 
