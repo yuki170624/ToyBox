@@ -1,10 +1,60 @@
+import * as THREE from 'three';
 import { WEAPONS, PLAYER_CFG, DEFAULT_LOADOUT, WEAPON_ICON_MAP, getWeaponById } from './constants.js';
 import { getGravityLabel } from './physics.js';
+import { prefersReducedMotion } from './juice.js';
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 19;
 
+export const HUD_VFX_CFG = {
+  DMG_NUM_POOL: 14,
+  DMG_NUM_LIFE: 0.92,
+  DMG_NUM_ZERO_LIFE: 0.58,
+  DMG_NUM_MERGE_WINDOW: 0.65,  // 連続命中を合算する時間窓（秒）
+  DMG_NUM_RISE_PX: 58,
+  DMG_NUM_MAX_SCALE: 1.38,
+
+  DIR_ARC_POOL: 4,
+  DIR_ARC_LIFE: 0.85,
+
+  LOW_HP_THRESHOLD: 35,        // HP 35%以下で低HPビネット＋心音＋ローパス
+  LOW_HP_PULSE_MIN: 0.28,
+  LOW_HP_PULSE_MAX: 0.66,
+
+  KILL_SAT_BOOST: 0.38,        // キル時の一瞬の彩度アップ量（1.0 + 0.38）
+  KILL_SAT_DURATION: 0.42,
+};
+
+const _proj = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _camForward = new THREE.Vector3();
+
+function createDirArcSvg() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 240 240');
+  svg.setAttribute('class', 'dmg-dir-arc hidden');
+
+  // 上方向（0°）を中心とした 56° の滑らかな弧（外側から細くなる矢印付きアーク）
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M 73 29 A 104 104 0 0 1 167 29');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', '#ff4d6d');
+  path.setAttribute('stroke-width', '8');
+  path.setAttribute('stroke-linecap', 'round');
+
+  const arrow = document.createElementNS(ns, 'polygon');
+  arrow.setAttribute('points', '120,7 112,21 128,21');
+  arrow.setAttribute('fill', '#ff4d6d');
+
+  svg.appendChild(path);
+  svg.appendChild(arrow);
+  return { svg, path, arrow };
+}
+
 export class HudManager {
   constructor() {
+    this.gameContainer = document.getElementById('game-container');
     this.hud = document.getElementById('hud');
     this.menuOverlay = document.getElementById('menu-overlay');
     this.menuHome = document.getElementById('menu-home');
@@ -60,6 +110,9 @@ export class HudManager {
     this.crosshair = document.getElementById('crosshair');
     this.damageFlash = document.getElementById('damage-flash');
     this.gravityFlash = document.getElementById('gravity-flash');
+    this.lowHpVignette = document.getElementById('low-hp-vignette');
+    this.damageNumbersLayer = document.getElementById('damage-numbers-layer');
+    this.damageDirLayer = document.getElementById('damage-dir-layer');
     this.resumeHint = document.getElementById('resume-hint');
 
     this.resultBadge = document.getElementById('result-badge');
@@ -84,12 +137,73 @@ export class HudManager {
     this._gravFlashTimer = 0;
     this._recoilTimer = 0;
     this._ghostTimeout = null;
+
+    // 低HP演出＆キル彩度ブースト状態
+    this._lowHpActive = false;
+    this._lowHpIntensity = 0;
+    this._lowHpPhase = 0;
+    this._killSatTimer = 0;
+    this._killSatApplied = false;
+
+    // ワールド空間ダメージ数字プール（DOM事前生成で毎フレーム生成ゼロ）
+    this._dmgNumPool = [];
+    this._dmgNumCursor = 0;
+    if (this.damageNumbersLayer) {
+      for (let i = 0; i < HUD_VFX_CFG.DMG_NUM_POOL; i++) {
+        const el = document.createElement('div');
+        el.className = 'dmg-num hidden';
+        const tagEl = document.createElement('span');
+        tagEl.className = 'dmg-bounce-tag';
+        const valEl = document.createElement('span');
+        valEl.className = 'dmg-val';
+        el.appendChild(tagEl);
+        el.appendChild(valEl);
+        this.damageNumbersLayer.appendChild(el);
+        this._dmgNumPool.push({
+          active: false,
+          el,
+          tagEl,
+          valEl,
+          worldPos: new THREE.Vector3(),
+          offsetX: 0,
+          life: 0,
+          maxLife: HUD_VFX_CFG.DMG_NUM_LIFE,
+          ageSinceHit: 0,
+          totalDamage: 0,
+          maxBounces: 0,
+          hitCount: 0,
+          isZero: false,
+          isHead: false,
+          isKill: false,
+          targetKey: 'enemy',
+          popTimer: 0,
+        });
+      }
+    }
+
+    // 被弾方向インジケーター弧プール
+    this._dirArcPool = [];
+    this._dirArcCursor = 0;
+    if (this.damageDirLayer) {
+      for (let i = 0; i < HUD_VFX_CFG.DIR_ARC_POOL; i++) {
+        const { svg, path, arrow } = createDirArcSvg();
+        this.damageDirLayer.appendChild(svg);
+        this._dirArcPool.push({
+          active: false,
+          svg,
+          path,
+          arrow,
+          fromDirWorld: new THREE.Vector3(0, 0, -1),
+          life: 0,
+          maxLife: HUD_VFX_CFG.DIR_ARC_LIFE,
+        });
+      }
+    }
   }
 
   _triggerClassOnce(el, cls, durationMs = 260) {
     if (!el) return;
     el.classList.remove(cls);
-    // リフローで連続発火を確実に再生
     void el.offsetWidth;
     el.classList.add(cls);
     setTimeout(() => el.classList.remove(cls), durationMs);
@@ -130,9 +244,6 @@ export class HudManager {
     }
   }
 
-  /**
-   * HUD・タイトル操作ガイド内のすべてのキー表記を現在のカスタム設定へ同期
-   */
   refreshKeybindLabels(kb) {
     document.querySelectorAll('[data-bind-label]').forEach((el) => {
       const action = el.getAttribute('data-bind-label');
@@ -150,7 +261,7 @@ export class HudManager {
   }
 
   /**
-   * ランダム選出されたパステルカラー（体色＆インク色）をHUDスコアボード＆塗りゲージへ反映
+   * パステルカラーをHUDへ反映＋自分のパステル色の反対色（補色）を低HPビネットへ設定
    */
   setTeamColors(playerCol, enemyCol) {
     if (!this.topHudStack || !playerCol || !enemyCol) return;
@@ -158,6 +269,12 @@ export class HudManager {
     this.topHudStack.style.setProperty('--p-dark', playerCol.darkCss);
     this.topHudStack.style.setProperty('--e-col', enemyCol.css);
     this.topHudStack.style.setProperty('--e-dark', enemyCol.darkCss);
+
+    if (this.lowHpVignette && typeof playerCol.hue === 'number') {
+      const compHue = (playerCol.hue + 180) % 360;
+      this.lowHpVignette.style.setProperty('--low-hp-col', `hsla(${compHue}, 76%, 60%, 0.44)`);
+      this.lowHpVignette.style.setProperty('--low-hp-edge', `hsla(${compHue}, 82%, 44%, 0.66)`);
+    }
   }
 
   setRuleDisplay(rule) {
@@ -207,7 +324,7 @@ export class HudManager {
     const pct = `${(v / PLAYER_CFG.MAX_HP) * 100}%`;
     this.hpValue.textContent = String(v);
     this.hpBarFill.style.width = pct;
-    this.hpBarFill.classList.toggle('low', v <= 30);
+    this.hpBarFill.classList.toggle('low', v <= HUD_VFX_CFG.LOW_HP_THRESHOLD);
 
     if (v < this._prevHp) {
       this._triggerClassOnce(this.hpCard, 'shake', 280);
@@ -222,6 +339,21 @@ export class HudManager {
       this.hpBarGhost.style.width = pct;
     }
     this._prevHp = v;
+  }
+
+  /**
+   * 低HPビネットの状態更新（HP 35%以下＆生存＆プレイ中のみ表示）
+   */
+  setLowHpState(hp, alive, active) {
+    const isLow = Boolean(active && alive && hp > 0 && hp <= HUD_VFX_CFG.LOW_HP_THRESHOLD);
+    this._lowHpActive = isLow;
+    this._lowHpIntensity = isLow
+      ? THREE.MathUtils.clamp((HUD_VFX_CFG.LOW_HP_THRESHOLD - hp) / (HUD_VFX_CFG.LOW_HP_THRESHOLD - 5), 0.2, 1.0)
+      : 0;
+    if (!isLow && this.lowHpVignette) {
+      this.lowHpVignette.style.opacity = '0';
+    }
+    return { active: isLow, intensity: this._lowHpIntensity };
   }
 
   setGravity(upVec, cooldownRemaining, maxCooldown = PLAYER_CFG.GRAVITY_COOLDOWN) {
@@ -264,9 +396,6 @@ export class HudManager {
     this.dodgeCdText.classList.toggle('cooling', cooling);
   }
 
-  /**
-   * 試合に持ち込む3本ロードアウトを右下3連HUDへ反映
-   */
   setLoadout(weaponIds) {
     this.loadoutIds = Array.isArray(weaponIds) && weaponIds.length > 0
       ? weaponIds.slice(0, 3)
@@ -322,32 +451,207 @@ export class HudManager {
     this.resumeHint.classList.toggle('hidden', !visible);
   }
 
+  /**
+   * 5種差別化ヒットマーカー（'zero' | 'bounce' | 'multi' | 'head' | 'kill'）
+   */
   showHitMarker(type = 'bounce', text = '', color = '#18dcff') {
-    this.hitMarker.className = 'hidden';
-    void this.hitMarker.offsetWidth;
-    this.hitMarker.className = '';
-    if (type === 'zero') this.hitMarker.classList.add('hit-zero');
-    else if (type === 'head') this.hitMarker.classList.add('hit-head');
-    else this.hitMarker.classList.add('hit-bounce');
-    this._hitTimer = 0.22;
+    if (this.hitMarker) {
+      this.hitMarker.className = 'hidden';
+      void this.hitMarker.offsetWidth;
+      this.hitMarker.className = '';
+      if (type === 'zero') {
+        this.hitMarker.classList.add('hit-zero');
+        this._hitTimer = 0.18;
+      } else if (type === 'kill') {
+        this.hitMarker.classList.add('hit-kill');
+        this._hitTimer = 0.34;
+      } else if (type === 'head') {
+        this.hitMarker.classList.add('hit-head');
+        this._hitTimer = 0.26;
+      } else if (type === 'multi') {
+        this.hitMarker.classList.add('hit-multi');
+        this._hitTimer = 0.26;
+      } else {
+        this.hitMarker.classList.add('hit-bounce');
+        this._hitTimer = 0.21;
+      }
+    }
 
-    if (text) {
+    if (text && this.feedbackBanner) {
       this.feedbackBanner.classList.add('hidden');
       void this.feedbackBanner.offsetWidth;
       this.feedbackBanner.textContent = text;
-      this.feedbackBanner.style.setProperty('--fb', color);
+      this.feedbackBanner.style.setProperty('--fb', type === 'zero' ? '#a6b1c4' : color);
       this.feedbackBanner.classList.remove('hidden');
-      this._feedbackTimer = 0.95;
+      this._feedbackTimer = type === 'zero' ? 0.72 : 0.95;
     }
   }
 
-  showKillBanner(text, color = '#fbbd23') {
+  /**
+   * ワールド空間フローティングダメージ数字（反射回数アイコン付き・連続命中合算）
+   */
+  spawnDamageNumber({
+    worldPos,
+    damage = 0,
+    bounces = 1,
+    zone = 'body',
+    isKill = false,
+    colorCss = '#72e8b7',
+    targetKey = 'enemy',
+  }) {
+    if (!worldPos || this._dmgNumPool.length === 0) return;
+
+    const isZero = bounces === 0 || damage <= 0;
+    const isHead = zone === 'head';
+
+    // 連続命中の合算（0反射は合算しない）
+    let slot = null;
+    if (!isZero) {
+      for (let i = 0; i < this._dmgNumPool.length; i++) {
+        const cand = this._dmgNumPool[i];
+        if (
+          cand.active &&
+          !cand.isZero &&
+          cand.targetKey === targetKey &&
+          cand.ageSinceHit <= HUD_VFX_CFG.DMG_NUM_MERGE_WINDOW
+        ) {
+          slot = cand;
+          break;
+        }
+      }
+    }
+
+    if (slot) {
+      slot.totalDamage += damage;
+      slot.maxBounces = Math.max(slot.maxBounces, bounces);
+      slot.hitCount += 1;
+      slot.isHead = slot.isHead || isHead;
+      slot.isKill = slot.isKill || isKill;
+      slot.worldPos.lerp(worldPos, 0.55);
+      slot.maxLife = HUD_VFX_CFG.DMG_NUM_LIFE;
+      slot.life = slot.maxLife;
+      slot.ageSinceHit = 0;
+      slot.popTimer = 0.16;
+    } else {
+      // プールから空きまたは最古のスロットを取得
+      for (let i = 0; i < this._dmgNumPool.length; i++) {
+        const idx = (this._dmgNumCursor + i) % this._dmgNumPool.length;
+        if (!this._dmgNumPool[idx].active) {
+          slot = this._dmgNumPool[idx];
+          this._dmgNumCursor = (idx + 1) % this._dmgNumPool.length;
+          break;
+        }
+      }
+      if (!slot) {
+        slot = this._dmgNumPool[this._dmgNumCursor % this._dmgNumPool.length];
+        this._dmgNumCursor = (this._dmgNumCursor + 1) % this._dmgNumPool.length;
+      }
+
+      slot.active = true;
+      slot.targetKey = targetKey;
+      slot.isZero = isZero;
+      slot.totalDamage = isZero ? 0 : damage;
+      slot.maxBounces = bounces;
+      slot.hitCount = 1;
+      slot.isHead = isHead;
+      slot.isKill = isKill;
+      slot.worldPos.copy(worldPos);
+      slot.offsetX = (Math.random() - 0.5) * 26;
+      slot.maxLife = isZero ? HUD_VFX_CFG.DMG_NUM_ZERO_LIFE : HUD_VFX_CFG.DMG_NUM_LIFE;
+      slot.life = slot.maxLife;
+      slot.ageSinceHit = 0;
+      slot.popTimer = 0.16;
+    }
+
+    // テキスト＆クラス更新
+    slot.tagEl.textContent = slot.isZero ? '↺0' : `↺×${slot.maxBounces}`;
+    slot.valEl.textContent = String(slot.totalDamage);
+    slot.el.style.color = slot.isZero ? '#bfc8d8' : colorCss;
+    slot.el.className = 'dmg-num';
+    if (slot.isZero) slot.el.classList.add('is-zero');
+    else {
+      if (slot.maxBounces >= 2) slot.el.classList.add('is-multi');
+      if (slot.isHead) slot.el.classList.add('is-head');
+      if (slot.isKill) slot.el.classList.add('is-kill');
+    }
+  }
+
+  /**
+   * 重力対応の被弾方向インジケーター（反射後の最終入射方向から弧を表示）
+   */
+  showDamageDirection({ incomingDirWorld, colorCss = '#ff4d6d', isHead = false }) {
+    if (!incomingDirWorld || this._dirArcPool.length === 0) return;
+    if (incomingDirWorld.lengthSq() < 1e-6) return;
+
+    let slot = null;
+    for (let i = 0; i < this._dirArcPool.length; i++) {
+      const idx = (this._dirArcCursor + i) % this._dirArcPool.length;
+      if (!this._dirArcPool[idx].active) {
+        slot = this._dirArcPool[idx];
+        this._dirArcCursor = (idx + 1) % this._dirArcPool.length;
+        break;
+      }
+    }
+    if (!slot) {
+      slot = this._dirArcPool[this._dirArcCursor % this._dirArcPool.length];
+      this._dirArcCursor = (this._dirArcCursor + 1) % this._dirArcPool.length;
+    }
+
+    slot.active = true;
+    // 攻撃が飛んできた元方向（入射進行方向の逆ベクトル）を保存
+    slot.fromDirWorld.copy(incomingDirWorld).negate().normalize();
+    slot.maxLife = isHead ? HUD_VFX_CFG.DIR_ARC_LIFE * 1.15 : HUD_VFX_CFG.DIR_ARC_LIFE;
+    slot.life = slot.maxLife;
+    const strokeCol = isHead ? '#ffd438' : colorCss;
+    slot.path.setAttribute('stroke', strokeCol);
+    slot.arrow.setAttribute('fill', strokeCol);
+    slot.svg.classList.remove('hidden');
+  }
+
+  /**
+   * キル時の一瞬の彩度アップ演出をトリガー
+   */
+  triggerKillSaturationBoost() {
+    this._killSatTimer = HUD_VFX_CFG.KILL_SAT_DURATION;
+  }
+
+  /**
+   * キルバナー（文字列の従来呼び出し＆反射回数・HS・武器名付きオブジェクト両対応）
+   */
+  showKillBanner(payload, color = '#fbbd23') {
+    if (!this.killBanner) return;
     this.killBanner.classList.add('hidden');
+    this.killBanner.classList.remove('is-victim');
     void this.killBanner.offsetWidth;
-    this.killBanner.textContent = text;
-    this.killBanner.style.setProperty('--kb', color);
+
+    if (typeof payload === 'string') {
+      this.killBanner.innerHTML = `<div class="kb-title">${payload}</div>`;
+      this.killBanner.style.setProperty('--kb', color);
+    } else if (payload && typeof payload === 'object') {
+      const col = payload.color || color;
+      this.killBanner.style.setProperty('--kb', col);
+      if (payload.isVictim) this.killBanner.classList.add('is-victim');
+
+      const chips = [];
+      if (typeof payload.bounces === 'number' && payload.bounces > 0) {
+        const multiCls = payload.bounces >= 2 ? ' is-multi' : '';
+        chips.push(`<span class="kb-chip${multiCls}">↺ ${payload.bounces}x ${payload.bounces >= 2 ? 'BANK' : 'RICOCHET'}</span>`);
+      }
+      if (payload.zone === 'head') {
+        chips.push('<span class="kb-chip is-head">✦ HEADSHOT</span>');
+      } else if (payload.zone === 'splash') {
+        chips.push('<span class="kb-chip">SPLASH</span>');
+      }
+      if (payload.weaponName) {
+        chips.push(`<span class="kb-chip is-weapon">${payload.weaponName}</span>`);
+      }
+
+      const tagsHtml = chips.length > 0 ? `<div class="kb-tags">${chips.join('')}</div>` : '';
+      this.killBanner.innerHTML = `<div class="kb-title">${payload.title || 'SPLAT!'}</div>${tagsHtml}`;
+    }
+
     this.killBanner.classList.remove('hidden');
-    this._killTimer = 1.9;
+    this._killTimer = 2.05;
   }
 
   flashDamage() {
@@ -358,6 +662,39 @@ export class HudManager {
   flashGravity() {
     this.gravityFlash.style.opacity = '1';
     this._gravFlashTimer = 0.24;
+  }
+
+  /**
+   * リスポーン・リマッチ・タイトル復帰時に戦闘VFX（数字・方向弧・低HP・彩度ブースト等）を完全リセット
+   */
+  clearCombatVfx() {
+    this._hitTimer = 0;
+    this._feedbackTimer = 0;
+    this._dmgFlashTimer = 0;
+    this._gravFlashTimer = 0;
+    this._lowHpActive = false;
+    this._lowHpIntensity = 0;
+    this._lowHpPhase = 0;
+    this._killSatTimer = 0;
+
+    if (this.hitMarker) this.hitMarker.classList.add('hidden');
+    if (this.feedbackBanner) this.feedbackBanner.classList.add('hidden');
+    if (this.damageFlash) this.damageFlash.style.opacity = '0';
+    if (this.gravityFlash) this.gravityFlash.style.opacity = '0';
+    if (this.lowHpVignette) this.lowHpVignette.style.opacity = '0';
+    if (this.gameContainer && this._killSatApplied) {
+      this.gameContainer.style.filter = '';
+      this._killSatApplied = false;
+    }
+
+    for (const d of this._dmgNumPool) {
+      d.active = false;
+      d.el.classList.add('hidden');
+    }
+    for (const a of this._dirArcPool) {
+      a.active = false;
+      a.svg.classList.add('hidden');
+    }
   }
 
   showResult(won, playerScore, enemyScore, detailText) {
@@ -382,7 +719,7 @@ export class HudManager {
     this.hostCodeBox.classList.remove('hidden');
   }
 
-  update(dt) {
+  update(dt, camera = null) {
     if (this._recoilTimer > 0) {
       this._recoilTimer -= dt;
       if (this._recoilTimer <= 0 && this.crosshair) {
@@ -391,23 +728,138 @@ export class HudManager {
     }
     if (this._hitTimer > 0) {
       this._hitTimer -= dt;
-      if (this._hitTimer <= 0) this.hitMarker.classList.add('hidden');
+      if (this._hitTimer <= 0 && this.hitMarker) this.hitMarker.classList.add('hidden');
     }
     if (this._feedbackTimer > 0) {
       this._feedbackTimer -= dt;
-      if (this._feedbackTimer <= 0) this.feedbackBanner.classList.add('hidden');
+      if (this._feedbackTimer <= 0 && this.feedbackBanner) this.feedbackBanner.classList.add('hidden');
     }
     if (this._killTimer > 0) {
       this._killTimer -= dt;
-      if (this._killTimer <= 0) this.killBanner.classList.add('hidden');
+      if (this._killTimer <= 0 && this.killBanner) this.killBanner.classList.add('hidden');
     }
     if (this._dmgFlashTimer > 0) {
       this._dmgFlashTimer -= dt;
-      if (this._dmgFlashTimer <= 0) this.damageFlash.style.opacity = '0';
+      if (this._dmgFlashTimer <= 0 && this.damageFlash) this.damageFlash.style.opacity = '0';
     }
     if (this._gravFlashTimer > 0) {
       this._gravFlashTimer -= dt;
-      if (this._gravFlashTimer <= 0) this.gravityFlash.style.opacity = '0';
+      if (this._gravFlashTimer <= 0 && this.gravityFlash) this.gravityFlash.style.opacity = '0';
+    }
+
+    // キル時の一瞬の彩度アップ減衰
+    if (this._killSatTimer > 0 && this.gameContainer) {
+      this._killSatTimer = Math.max(0, this._killSatTimer - dt);
+      const t = this._killSatTimer / HUD_VFX_CFG.KILL_SAT_DURATION;
+      const boost = prefersReducedMotion() ? HUD_VFX_CFG.KILL_SAT_BOOST * 0.35 : HUD_VFX_CFG.KILL_SAT_BOOST;
+      const sat = 1 + boost * t * t;
+      const bri = 1 + 0.05 * t * t;
+      if (this._killSatTimer > 0.001) {
+        this.gameContainer.style.filter = `saturate(${sat.toFixed(3)}) brightness(${bri.toFixed(3)})`;
+        this._killSatApplied = true;
+      } else {
+        this.gameContainer.style.filter = '';
+        this._killSatApplied = false;
+      }
+    } else if (this._killSatApplied && this.gameContainer) {
+      this.gameContainer.style.filter = '';
+      this._killSatApplied = false;
+    }
+
+    // 低HPビネットの脈動更新
+    if (this._lowHpActive && this.lowHpVignette) {
+      const pulseSpeed = 4.2 + this._lowHpIntensity * 3.8;
+      this._lowHpPhase += dt * pulseSpeed;
+      const pulse = prefersReducedMotion()
+        ? 0.5
+        : 0.5 + 0.5 * Math.sin(this._lowHpPhase);
+      const op =
+        (HUD_VFX_CFG.LOW_HP_PULSE_MIN +
+          (HUD_VFX_CFG.LOW_HP_PULSE_MAX - HUD_VFX_CFG.LOW_HP_PULSE_MIN) * pulse) *
+        (0.55 + 0.45 * this._lowHpIntensity);
+      this.lowHpVignette.style.opacity = op.toFixed(3);
+    }
+
+    // ワールド空間ダメージ数字の投影＆浮遊更新
+    if (camera && this._dmgNumPool.length > 0) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      for (let i = 0; i < this._dmgNumPool.length; i++) {
+        const d = this._dmgNumPool[i];
+        if (!d.active) continue;
+        d.life -= dt;
+        d.ageSinceHit += dt;
+        if (d.popTimer > 0) d.popTimer = Math.max(0, d.popTimer - dt);
+
+        if (d.life <= 0) {
+          d.active = false;
+          d.el.classList.add('hidden');
+          continue;
+        }
+
+        _proj.copy(d.worldPos).project(camera);
+        if (_proj.z > 1 || _proj.z < -1) {
+          d.el.classList.add('hidden');
+          continue;
+        }
+
+        const sx = (_proj.x * 0.5 + 0.5) * w + d.offsetX;
+        const prog = 1 - d.life / d.maxLife;
+        const rise = (1 - Math.pow(1 - prog, 2.2)) * HUD_VFX_CFG.DMG_NUM_RISE_PX;
+        const sy = (-_proj.y * 0.5 + 0.5) * h - 18 - rise;
+
+        // 連続命中合算によるスケール成長＋ポップ弾み
+        const comboScale = Math.min(HUD_VFX_CFG.DMG_NUM_MAX_SCALE, 1 + Math.max(0, d.hitCount - 1) * 0.085);
+        const popBump = d.popTimer > 0 ? Math.sin((d.popTimer / 0.16) * Math.PI) * 0.28 : 0;
+        const scale = comboScale + popBump;
+        const opacity = prog > 0.65 ? Math.max(0, 1 - (prog - 0.65) / 0.35) : 1;
+
+        d.el.classList.remove('hidden');
+        d.el.style.opacity = opacity.toFixed(3);
+        d.el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+      }
+    }
+
+    // 被弾方向インジケーター弧の更新（カメラの重力回転後基底へ毎フレーム投影）
+    if (camera && this._dirArcPool.length > 0) {
+      let hasActive = false;
+      for (let i = 0; i < this._dirArcPool.length; i++) {
+        if (this._dirArcPool[i].active) {
+          hasActive = true;
+          break;
+        }
+      }
+      if (hasActive) {
+        camera.updateMatrixWorld();
+        _camRight.setFromMatrixColumn(camera.matrixWorld, 0).normalize();
+        _camUp.setFromMatrixColumn(camera.matrixWorld, 1).normalize();
+        _camForward.setFromMatrixColumn(camera.matrixWorld, 2).negate().normalize();
+
+        for (let i = 0; i < this._dirArcPool.length; i++) {
+          const a = this._dirArcPool[i];
+          if (!a.active) continue;
+          a.life -= dt;
+          if (a.life <= 0) {
+            a.active = false;
+            a.svg.classList.add('hidden');
+            continue;
+          }
+
+          const localX = a.fromDirWorld.dot(_camRight);
+          const localY = a.fromDirWorld.dot(_camUp);
+          const localZ = a.fromDirWorld.dot(_camForward);
+          const horiz = Math.hypot(localX, localZ);
+          // 真上・真下からの入射時もカメラUpを使って上下に自然に倒す
+          const blendY = 1 - Math.min(1, horiz / 0.35);
+          const effZ = localZ + localY * blendY;
+          const deg = (Math.atan2(localX, effZ) * 180) / Math.PI;
+
+          const ratio = a.life / a.maxLife;
+          const scale = 0.96 + (1 - ratio) * 0.08;
+          a.svg.style.opacity = Math.min(1, ratio * 1.45).toFixed(3);
+          a.svg.style.transform = `rotate(${deg.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+        }
+      }
     }
   }
 }

@@ -1,10 +1,23 @@
 // Web Audio API を使ったおもちゃFPSサウンドシンセサイザー（外部音声ファイル不要）
 
+export const AUDIO_VFX_CFG = {
+  LOWPASS_NORMAL_HZ: 20000,
+  LOWPASS_LOW_HP_MIN_HZ: 1050,
+  LOWPASS_LOW_HP_MAX_HZ: 1650,
+  HEARTBEAT_INTERVAL_MAX: 0.92,
+  HEARTBEAT_INTERVAL_MIN: 0.56,
+  HEARTBEAT_VOL: 0.34,
+};
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.master = null;
+    this.lowpass = null;
     this.noiseBuffer = null;
+    this._lowHpActive = false;
+    this._lowHpIntensity = 0;
+    this._heartbeatTimer = 0;
   }
 
   ensure() {
@@ -14,7 +27,12 @@ class SoundEngine {
       this.ctx = new AC();
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.42;
-      this.master.connect(this.ctx.destination);
+      this.lowpass = this.ctx.createBiquadFilter();
+      this.lowpass.type = 'lowpass';
+      this.lowpass.frequency.value = AUDIO_VFX_CFG.LOWPASS_NORMAL_HZ;
+      this.lowpass.Q.value = 0.85;
+      this.master.connect(this.lowpass);
+      this.lowpass.connect(this.ctx.destination);
       this.noiseBuffer = this._createNoiseBuffer();
     }
     if (this.ctx.state === 'suspended') {
@@ -136,27 +154,60 @@ class SoundEngine {
     noise.stop(now + 0.14);
   }
 
-  // 跳弾音：反射回数ごとにピッチが上がる高反発サウンド
+  // 跳弾音：反射回数ごとにピッチ上昇＆倍音レイヤーが増える高反発サウンド
   playBounce(bounceCount, distance = 0) {
     if (!this.ensure()) return;
-    const vol = Math.max(0.05, 0.75 / (1.0 + distance * 0.09));
+    const level = Math.max(1, Math.min(bounceCount, 5));
+    const vol = Math.max(0.05, (0.72 + level * 0.06) / (1.0 + distance * 0.09));
     const now = this.ctx.currentTime;
-    const baseFreq = 540 * Math.pow(1.24, Math.min(bounceCount, 5));
+    const baseFreq = 540 * Math.pow(1.24, level);
 
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.42, now + 0.045);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.85, now + 0.11);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.44, now + 0.045);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.88, now + 0.115);
 
     gain.gain.setValueAtTime(0.26 * vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.125);
 
     osc.connect(gain);
     gain.connect(this.master);
     osc.start(now);
-    osc.stop(now + 0.13);
+    osc.stop(now + 0.135);
+
+    // 2反射以上：明るい5度上の倍音を追加し、見た目のエスカレートと連動
+    if (level >= 2) {
+      const harm = this.ctx.createOscillator();
+      const hGain = this.ctx.createGain();
+      harm.type = 'triangle';
+      const hFreq = baseFreq * 1.5;
+      harm.frequency.setValueAtTime(hFreq, now);
+      harm.frequency.exponentialRampToValueAtTime(hFreq * 1.25, now + 0.065);
+      hGain.gain.setValueAtTime((level >= 3 ? 0.18 : 0.12) * vol, now);
+      hGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      harm.connect(hGain);
+      hGain.connect(this.master);
+      harm.start(now);
+      harm.stop(now + 0.14);
+    }
+
+    // 3反射以上：星型スパークルに合わせた高音チャイム
+    if (level >= 3) {
+      const spark = this.ctx.createOscillator();
+      const sGain = this.ctx.createGain();
+      spark.type = 'sine';
+      const sFreq = Math.min(3600, baseFreq * 2.0);
+      spark.frequency.setValueAtTime(sFreq, now + 0.015);
+      spark.frequency.exponentialRampToValueAtTime(sFreq * 1.18, now + 0.11);
+      sGain.gain.setValueAtTime(0.14 * vol, now + 0.015);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      spark.connect(sGain);
+      sGain.connect(this.master);
+      spark.start(now + 0.015);
+      spark.stop(now + 0.17);
+    }
   }
 
   // 0反射（直撃）：硬質プラスチックに弾かれる「カチンッ」音
@@ -183,25 +234,149 @@ class SoundEngine {
     });
   }
 
-  // 反射ヒット音（ヘッドショットは高音ベル付き）
+  // 反射ヒット音（通常 / 2反射以上 / ヘッドショットで音色・倍音を明確に差別化）
   playHit(isHeadshot = false, bounces = 1) {
     if (!this.ensure()) return;
     const now = this.ctx.currentTime;
-    const pitch = isHeadshot ? 1280 : 720 + bounces * 90;
+    const clampedB = Math.max(1, Math.min(bounces, 5));
+    const pitch = isHeadshot ? 1320 : 680 + clampedB * 115;
 
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'triangle';
+    osc.type = isHeadshot ? 'sine' : 'triangle';
     osc.frequency.setValueAtTime(pitch, now);
-    osc.frequency.exponentialRampToValueAtTime(pitch * (isHeadshot ? 1.35 : 0.75), now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(pitch * (isHeadshot ? 1.38 : 0.78), now + 0.095);
 
-    gain.gain.setValueAtTime(0.38, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    gain.gain.setValueAtTime(isHeadshot ? 0.42 : 0.36, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
 
     osc.connect(gain);
     gain.connect(this.master);
     osc.start(now);
-    osc.stop(now + 0.12);
+    osc.stop(now + 0.13);
+
+    // 2反射以上：澄んだ倍音を重ねて高倍率ヒットを即座に伝える
+    if (clampedB >= 2) {
+      const over = this.ctx.createOscillator();
+      const oGain = this.ctx.createGain();
+      over.type = 'sine';
+      const f2 = Math.min(3200, pitch * 1.5);
+      over.frequency.setValueAtTime(f2, now + 0.012);
+      over.frequency.exponentialRampToValueAtTime(f2 * 1.16, now + 0.12);
+      oGain.gain.setValueAtTime(0.22, now + 0.012);
+      oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      over.connect(oGain);
+      oGain.connect(this.master);
+      over.start(now + 0.012);
+      over.stop(now + 0.16);
+    }
+
+    // ヘッドショット：高音クリスタルベルの2連打
+    if (isHeadshot) {
+      const bell = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      bell.type = 'sine';
+      bell.frequency.setValueAtTime(1980, now + 0.025);
+      bell.frequency.exponentialRampToValueAtTime(2480, now + 0.13);
+      bGain.gain.setValueAtTime(0.26, now + 0.025);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      bell.connect(bGain);
+      bGain.connect(this.master);
+      bell.start(now + 0.025);
+      bell.stop(now + 0.19);
+    }
+  }
+
+  // キル確定音（爽快な上昇チャイム＋パンチのあるトイ・スナップ）
+  playKillConfirm(bounces = 1, isHeadshot = false) {
+    if (!this.ensure()) return;
+    const now = this.ctx.currentTime;
+    const notes = isHeadshot
+      ? [784, 1175, 1568, 2093]
+      : bounces >= 2
+        ? [659, 988, 1319, 1760]
+        : [587, 880, 1175];
+
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.042;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === notes.length - 1 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t + 0.14);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime((idx === notes.length - 1 ? 0.28 : 0.24), t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (idx === notes.length - 1 ? 0.28 : 0.14));
+
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  // 低HP時のローパス＆心音更新（毎フレーム呼び出し、回復/死亡/ポーズ時は自動で通常復帰）
+  updateLowHpAudio(dt, active, intensity = 0) {
+    this._lowHpActive = Boolean(active);
+    this._lowHpIntensity = Math.max(0, Math.min(1, intensity));
+
+    if (!this.ctx || !this.lowpass) return;
+    const now = this.ctx.currentTime;
+    const targetHz = this._lowHpActive
+      ? AUDIO_VFX_CFG.LOWPASS_LOW_HP_MAX_HZ -
+        (AUDIO_VFX_CFG.LOWPASS_LOW_HP_MAX_HZ - AUDIO_VFX_CFG.LOWPASS_LOW_HP_MIN_HZ) * this._lowHpIntensity
+      : AUDIO_VFX_CFG.LOWPASS_NORMAL_HZ;
+    this.lowpass.frequency.setTargetAtTime(targetHz, now, 0.12);
+
+    if (!this._lowHpActive) {
+      this._heartbeatTimer = 0;
+      return;
+    }
+
+    this._heartbeatTimer -= dt;
+    if (this._heartbeatTimer <= 0) {
+      this._playHeartbeatPulse(this._lowHpIntensity);
+      this._heartbeatTimer =
+        AUDIO_VFX_CFG.HEARTBEAT_INTERVAL_MAX -
+        (AUDIO_VFX_CFG.HEARTBEAT_INTERVAL_MAX - AUDIO_VFX_CFG.HEARTBEAT_INTERVAL_MIN) * this._lowHpIntensity;
+    }
+  }
+
+  resetLowHpAudio() {
+    this._lowHpActive = false;
+    this._lowHpIntensity = 0;
+    this._heartbeatTimer = 0;
+    if (this.ctx && this.lowpass) {
+      this.lowpass.frequency.setTargetAtTime(AUDIO_VFX_CFG.LOWPASS_NORMAL_HZ, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  _playHeartbeatPulse(intensity = 0.5) {
+    if (!this.ctx || !this.master || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const vol = AUDIO_VFX_CFG.HEARTBEAT_VOL * (0.55 + intensity * 0.45);
+
+    // 1拍目「ドク」＋ 0.16s後に 2拍目「ン」
+    const beats = [
+      { offset: 0, startHz: 78, endHz: 42, amp: vol, dur: 0.13 },
+      { offset: 0.16, startHz: 64, endHz: 36, amp: vol * 0.72, dur: 0.14 },
+    ];
+    for (const b of beats) {
+      const t = now + b.offset;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(b.startHz, t);
+      osc.frequency.exponentialRampToValueAtTime(b.endHz, t + b.dur);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(b.amp, t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + b.dur);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(t);
+      osc.stop(t + b.dur + 0.02);
+    }
   }
 
   // 撃破時：プラスチックフィギュアが弾け飛ぶカランコロン音

@@ -257,12 +257,18 @@
     </div>
   </div>
 
-  <!-- ダメージフラッシュ & 重力切替フラッシュ -->
+  <!-- ダメージフラッシュ & 重力切替フラッシュ & 低HP補色ビネット -->
   <div id="damage-flash" aria-hidden="true"></div>
   <div id="gravity-flash" aria-hidden="true"></div>
+  <div id="low-hp-vignette" aria-hidden="true"></div>
 
   <!-- ==================== IN-GAME HUD ==================== -->
   <div id="hud" class="hidden">
+    <!-- ワールド空間ダメージ数字レイヤー（プール管理） -->
+    <div id="damage-numbers-layer" aria-hidden="true"></div>
+
+    <!-- 被弾方向インジケーターレイヤー（重力対応・プール管理） -->
+    <div id="damage-dir-layer" aria-hidden="true"></div>
     <!-- トップ中央スコアボード（5キル対戦 ＆ ナワバリバトル両対応） -->
     <div id="top-hud-stack">
       <div id="scoreboard">
@@ -315,7 +321,15 @@
       <div class="ch-arm ch-left"></div>
       <div class="ch-arm ch-right"></div>
       <div class="ch-dot"></div>
-      <div id="hit-marker" class="hidden"></div>
+    </div>
+
+    <!-- ヒットマーカー（スコープ中も中央に見えるよう独立配置・5種差別化） -->
+    <div id="hit-marker" class="hidden" aria-hidden="true">
+      <span class="hm-ring"></span>
+      <span class="hm-tick t1"></span>
+      <span class="hm-tick t2"></span>
+      <span class="hm-tick t3"></span>
+      <span class="hm-tick t4"></span>
     </div>
 
     <!-- 跳弾 / 0反射フィードバック & キルバナー -->

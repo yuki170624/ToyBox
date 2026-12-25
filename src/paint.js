@@ -3,16 +3,97 @@ import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js';
 import { ARENA } from './constants.js';
 import { getPaintSplatVariant } from './textures.js';
 
+export const PAINT_VFX_CFG = {
+  SPLAT_ANIM_DURATION: 0.12,   // ベチャッと広がる時間（秒）
+  SPLAT_SCALE_START: 0.6,
+  SPLAT_SCALE_PEAK: 1.08,
+  SPLAT_SCALE_END: 1.0,
+  SPLAT_PEAK_RATIO: 0.58,      // 0→58% で 0.6→1.08、58→100% で 1.08→1.0
+  DRIP_MIN_SIZE: 2.15,         // この直径以上の壁・天井着弾で垂れ演出
+  WALL_DRIP_MAX: 48,           // 壁の垂れしずく最大同時表示数
+  WALL_DRIP_DURATION_MIN: 2.6,
+  WALL_DRIP_DURATION_MAX: 4.0,
+  WALL_DRIP_WIDTH_RATIO: 0.075,
+  WALL_DRIP_LEN_RATIO: 0.44,
+  CEILING_DROP_MAX: 24,        // 天井からのポタリ雫プール上限
+  CEILING_DROP_GRAVITY: 14.5,
+};
+
 const _planeGeo = new THREE.PlaneGeometry(1, 1);
+const _dripGeo = new THREE.PlaneGeometry(1, 1);
+_dripGeo.translate(0, -0.5, 0); // 上端を原点にして下方向へ伸びる
+const _ceilingDropGeo = new THREE.SphereGeometry(0.042, 8, 8);
+
 const _dummy = new THREE.Object3D();
 const _zAxis = new THREE.Vector3(0, 0, 1);
 const _uAxis = new THREE.Vector3();
 const _vAxis = new THREE.Vector3();
 const _pt = new THREE.Vector3();
+const _clamped = new THREE.Vector3();
+const _downProj = new THREE.Vector3();
+const _rightProj = new THREE.Vector3();
+const _mat4 = new THREE.Matrix4();
+const _q1 = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _decalSize = new THREE.Vector3();
+
+let _sharedDripTex = null;
+function getDripTexture() {
+  if (_sharedDripTex) return _sharedDripTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 64, 192);
+
+  // 上から細く伸びて先端が丸くぷっくり膨らむリアルなペンキの垂れ形状
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(22, 0);
+  ctx.bezierCurveTo(22, 58, 25, 118, 23, 148);
+  ctx.bezierCurveTo(16, 166, 20, 188, 32, 188);
+  ctx.bezierCurveTo(44, 188, 48, 166, 41, 148);
+  ctx.bezierCurveTo(39, 118, 42, 58, 42, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // 光沢感のあるわずかな立体グラデーション（白ベースなので乗算色が綺麗に維持される）
+  const g = ctx.createLinearGradient(16, 0, 48, 0);
+  g.addColorStop(0, 'rgba(225,225,235,0.92)');
+  g.addColorStop(0.35, 'rgba(255,255,255,1)');
+  g.addColorStop(0.75, 'rgba(242,242,250,0.96)');
+  g.addColorStop(1, 'rgba(210,210,225,0.88)');
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 192);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _sharedDripTex = tex;
+  return tex;
+}
+
+/**
+ * 着弾時の「ベチャッ」広がりイージング（0.6 → 1.08 → 1.0）
+ */
+function evalSplatPopScale(t) {
+  const c = PAINT_VFX_CFG;
+  const p = Math.max(0, Math.min(1, t));
+  if (p < c.SPLAT_PEAK_RATIO) {
+    const u = p / c.SPLAT_PEAK_RATIO;
+    const ease = 1 - Math.pow(1 - u, 3);
+    return c.SPLAT_SCALE_START + (c.SPLAT_SCALE_PEAK - c.SPLAT_SCALE_START) * ease;
+  }
+  const u = (p - c.SPLAT_PEAK_RATIO) / (1 - c.SPLAT_PEAK_RATIO);
+  const ease = 1 - Math.pow(1 - u, 2);
+  return c.SPLAT_SCALE_PEAK + (c.SPLAT_SCALE_END - c.SPLAT_SCALE_PEAK) * ease;
+}
 
 /**
  * フィールド全体（床・壁・天井・積み木・ブロック・本・箱・鏡）の
- * リアルなスプラトゥーン風ペイント付着＆リアルタイム塗り面積計測マネージャー
+ * リアルなペイント付着＆リアルタイム塗り面積計測マネージャー
+ * - 着弾直後 0.12秒の「ベチャッ」広がり演出（0.6 → 1.08 → 1.0）
+ * - 大きい着弾時の壁垂れ＆天井ポタリ演出（プール・上限管理）
  */
 export class ArenaPaintManager {
   constructor(scene) {
@@ -22,10 +103,44 @@ export class ArenaPaintManager {
     this.scene.add(this.group);
 
     this.splats = [];          // { mesh, ownsGeo }
+    this._animSplats = [];     // 着弾展開アニメ中のスプラッターのみ管理（O(直近数個)）
     this.maxSplats = 950;      // 広大ナワバリバトル対応（共有平面＋キャッシュマテリアルで軽快）
     this._seq = 0;
     this._matCache = new Map();
+    this._dripMatCache = new Map();
     this.paintScale = 1.0;
+
+    // 壁の垂れしずく管理
+    this._wallDrips = [];
+    this._animDrips = [];
+
+    // 天井からのポタリ雫プール（毎フレーム new なし）
+    this._ceilingDropPool = [];
+    for (let i = 0; i < PAINT_VFX_CFG.CEILING_DROP_MAX; i++) {
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: 0x72e8b7,
+        roughness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        transparent: true,
+        opacity: 0.96,
+      });
+      const mesh = new THREE.Mesh(_ceilingDropGeo, mat);
+      mesh.visible = false;
+      this.group.add(mesh);
+      this._ceilingDropPool.push({
+        active: false,
+        mesh,
+        mat,
+        delay: 0,
+        swellDur: 0.55,
+        swellT: 0,
+        falling: false,
+        velY: 0,
+        life: 0,
+        baseRadius: 1,
+      });
+    }
 
     // 塗り面積計測用 3D表面セルマップ（上書き対応）
     this.cellSize = 0.65;
@@ -60,6 +175,29 @@ export class ArenaPaintManager {
     return mat;
   }
 
+  _getDripMat(colorHex) {
+    let mat = this._dripMatCache.get(colorHex);
+    if (!mat) {
+      mat = new THREE.MeshPhysicalMaterial({
+        color: colorHex,
+        map: getDripTexture(),
+        transparent: true,
+        alphaTest: 0.06,
+        roughness: 0.04,
+        metalness: 0.02,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        reflectivity: 0.95,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      this._dripMatCache.set(colorHex, mat);
+    }
+    return mat;
+  }
+
   _getAxisTag(normal) {
     const ax = Math.abs(normal.x);
     const ay = Math.abs(normal.y);
@@ -80,7 +218,6 @@ export class ArenaPaintManager {
     const steps = Math.max(1, Math.ceil(radius / cs));
     const axisTag = this._getAxisTag(normal);
 
-    // 法線に直交する2つの接線基底ベクトルを作成
     if (Math.abs(normal.y) < 0.9) {
       _uAxis.set(0, 1, 0).cross(normal).normalize();
     } else {
@@ -115,6 +252,104 @@ export class ArenaPaintManager {
   }
 
   /**
+   * 壁面の大きい着弾から数秒かけてわずかに垂れるペンキ筋を生成
+   */
+  _spawnWallDrip(originPt, normal, size, colorHex, renderOrder) {
+    // 面に沿った下方向（ワールド -Y を面へ射影）
+    _downProj.set(0, -1, 0).addScaledVector(normal, normal.y);
+    if (_downProj.lengthSq() < 0.08) return;
+    _downProj.normalize();
+    // 平面の +Y が上（-_downProj）、+Z が法線（normal）、+X = (+Y) × (+Z)
+    _vAxis.copy(_downProj).negate();
+    _rightProj.crossVectors(_vAxis, normal).normalize();
+
+    const dripCount = size >= 3.2 ? 2 : 1;
+    const mat = this._getDripMat(colorHex);
+
+    for (let i = 0; i < dripCount; i++) {
+      const sideOff = (i === 0 ? (Math.random() - 0.5) * 0.34 : (Math.random() > 0.5 ? 0.22 : -0.22)) * size;
+      const startDownOff = size * (0.14 + Math.random() * 0.14);
+      const width = Math.max(0.11, size * PAINT_VFX_CFG.WALL_DRIP_WIDTH_RATIO * (0.8 + Math.random() * 0.45));
+      const targetLen = size * PAINT_VFX_CFG.WALL_DRIP_LEN_RATIO * (0.65 + Math.random() * 0.55);
+      const duration =
+        PAINT_VFX_CFG.WALL_DRIP_DURATION_MIN +
+        Math.random() * (PAINT_VFX_CFG.WALL_DRIP_DURATION_MAX - PAINT_VFX_CFG.WALL_DRIP_DURATION_MIN);
+
+      const mesh = new THREE.Mesh(_dripGeo, mat);
+      mesh.position
+        .copy(originPt)
+        .addScaledVector(_rightProj, sideOff)
+        .addScaledVector(_downProj, startDownOff)
+        .addScaledVector(normal, 0.002);
+
+      // 床面（y=0.05）を突き抜けないように垂れ長さを制限
+      const maxRoomDown = Math.max(0.08, mesh.position.y - 0.08);
+      const clampedLen = Math.min(targetLen, maxRoomDown);
+      if (clampedLen < 0.1) continue;
+
+      _mat4.makeBasis(_rightProj, _vAxis, normal);
+      mesh.quaternion.setFromRotationMatrix(_mat4);
+      mesh.scale.set(width, 0.01, 1);
+      mesh.renderOrder = renderOrder + 1;
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+
+      const rec = {
+        mesh,
+        width,
+        targetLen: clampedLen,
+        elapsed: 0,
+        delay: 0.14 + Math.random() * 0.22,
+        duration,
+      };
+      this._wallDrips.push(rec);
+      this._animDrips.push(rec);
+
+      while (this._wallDrips.length > PAINT_VFX_CFG.WALL_DRIP_MAX) {
+        const old = this._wallDrips.shift();
+        this.group.remove(old.mesh);
+        const aIdx = this._animDrips.indexOf(old);
+        if (aIdx !== -1) this._animDrips.splice(aIdx, 1);
+      }
+    }
+  }
+
+  /**
+   * 天井の大きい着弾から膨らんでポタッと垂れ落ちる雫をプールから発火
+   */
+  _spawnCeilingDrop(originPt, size, colorHex) {
+    let slot = null;
+    for (let i = 0; i < this._ceilingDropPool.length; i++) {
+      if (!this._ceilingDropPool[i].active) {
+        slot = this._ceilingDropPool[i];
+        break;
+      }
+    }
+    if (!slot) return;
+
+    slot.active = true;
+    slot.delay = 0.25 + Math.random() * 0.65;
+    slot.swellDur = 0.75 + Math.random() * 0.6;
+    slot.swellT = 0;
+    slot.falling = false;
+    slot.velY = 0;
+    slot.life = 3.2;
+    slot.baseRadius = 0.85 + Math.random() * 0.55;
+    slot.mat.color.setHex(colorHex);
+    slot.mat.opacity = 0.96;
+
+    const rOff = size * 0.24;
+    const ang = Math.random() * Math.PI * 2;
+    slot.mesh.position.set(
+      originPt.x + Math.cos(ang) * rOff,
+      originPt.y - 0.03,
+      originPt.z + Math.sin(ang) * rOff
+    );
+    slot.mesh.scale.set(0.01, 0.01, 0.01);
+    slot.mesh.visible = true;
+  }
+
+  /**
    * 床・壁・天井・積み木・ブロック・本・鏡など着弾した箇所にリアルなペンキを貼る
    */
   paintSurface({ point, normal, hitObject, colorHex, ownerId, diameter = 2.0 }) {
@@ -136,26 +371,31 @@ export class ArenaPaintManager {
 
     let mesh = null;
     let ownsGeo = false;
+    let baseScaleX = 1;
+    let baseScaleY = 1;
+    let baseScaleZ = 1;
+    const anchorPos = _clamped.copy(point);
 
     if (!isRoomShell && hitObject && hitObject.isMesh) {
-      // 積み木・プラスチックブロック・本・箱・鏡などには DecalGeometry で角までピタッと綺麗に回り込ませる！
+      // 積み木・プラスチックブロック・本・箱・鏡などには DecalGeometry で角まで綺麗に回り込ませる
       try {
         _dummy.position.copy(point);
         _dummy.lookAt(point.x + normal.x, point.y + normal.y, point.z + normal.z);
         _dummy.rotateZ(Math.random() * Math.PI * 2);
+        _decalSize.set(size, size, size * 0.55);
 
-        const decalGeo = new DecalGeometry(
-          hitObject,
-          point,
-          _dummy.rotation,
-          new THREE.Vector3(size, size, size * 0.55)
-        );
+        const decalGeo = new DecalGeometry(hitObject, point, _dummy.rotation, _decalSize);
         if (decalGeo.attributes.position && decalGeo.attributes.position.count > 0) {
+          // 着弾点中心で 0.6→1.08→1.0 展開できるようローカル原点へ移動
+          decalGeo.translate(-point.x, -point.y, -point.z);
           mesh = new THREE.Mesh(decalGeo, mat);
-          // わずかに法線方向へ浮かせて後から塗った色が綺麗に上書き表示されるようにする
           const layerLift = 0.004 + (this._seq % 60) * 0.00025;
-          mesh.position.addScaledVector(normal, layerLift);
+          mesh.position.copy(point).addScaledVector(normal, layerLift);
+          anchorPos.copy(mesh.position);
           ownsGeo = true;
+          baseScaleX = 1;
+          baseScaleY = 1;
+          baseScaleZ = 1;
         } else {
           decalGeo.dispose();
         }
@@ -165,41 +405,143 @@ export class ArenaPaintManager {
     }
 
     if (!mesh) {
-      // 部屋の巨大な床・天井・4方壁には超軽量の共有平面クワッドを配置（部屋端からはみ出さないよう軽く内寄せ）
+      // 部屋の巨大な床・天井・4方壁には超軽量の共有平面クワッドを配置
       mesh = new THREE.Mesh(_planeGeo, mat);
       const lift = 0.008 + (this._seq % 80) * 0.0003;
       const hw = ARENA.WIDTH * 0.5 - size * 0.48;
       const hd = ARENA.DEPTH * 0.5 - size * 0.48;
-      const clamped = point.clone();
+      _clamped.copy(point);
       if (Math.abs(normal.y) > 0.7) {
-        clamped.x = THREE.MathUtils.clamp(clamped.x, -hw, hw);
-        clamped.z = THREE.MathUtils.clamp(clamped.z, -hd, hd);
+        _clamped.x = THREE.MathUtils.clamp(_clamped.x, -hw, hw);
+        _clamped.z = THREE.MathUtils.clamp(_clamped.z, -hd, hd);
       } else if (Math.abs(normal.x) > 0.7) {
-        clamped.y = THREE.MathUtils.clamp(clamped.y, size * 0.48, ARENA.HEIGHT - size * 0.48);
-        clamped.z = THREE.MathUtils.clamp(clamped.z, -hd, hd);
+        _clamped.y = THREE.MathUtils.clamp(_clamped.y, size * 0.48, ARENA.HEIGHT - size * 0.48);
+        _clamped.z = THREE.MathUtils.clamp(_clamped.z, -hd, hd);
       } else {
-        clamped.x = THREE.MathUtils.clamp(clamped.x, -hw, hw);
-        clamped.y = THREE.MathUtils.clamp(clamped.y, size * 0.48, ARENA.HEIGHT - size * 0.48);
+        _clamped.x = THREE.MathUtils.clamp(_clamped.x, -hw, hw);
+        _clamped.y = THREE.MathUtils.clamp(_clamped.y, size * 0.48, ARENA.HEIGHT - size * 0.48);
       }
 
-      mesh.position.copy(clamped).addScaledVector(normal, lift);
-      const q = new THREE.Quaternion().setFromUnitVectors(_zAxis, normal);
-      const roll = new THREE.Quaternion().setFromAxisAngle(_zAxis, Math.random() * Math.PI * 2);
-      mesh.quaternion.copy(q).multiply(roll);
-      mesh.scale.set(size, size, 1);
+      mesh.position.copy(_clamped).addScaledVector(normal, lift);
+      anchorPos.copy(mesh.position);
+      _q1.setFromUnitVectors(_zAxis, normal);
+      _q2.setFromAxisAngle(_zAxis, Math.random() * Math.PI * 2);
+      mesh.quaternion.copy(_q1).multiply(_q2);
+      baseScaleX = size;
+      baseScaleY = size;
+      baseScaleZ = 1;
       ownsGeo = false;
     }
 
+    const s0 = PAINT_VFX_CFG.SPLAT_SCALE_START;
+    mesh.scale.set(baseScaleX * s0, baseScaleY * s0, ownsGeo ? baseScaleZ * s0 : 1);
     mesh.renderOrder = 2 + (this._seq % 10000);
     mesh.receiveShadow = true;
     this.group.add(mesh);
-    this.splats.push({ mesh, ownsGeo });
+
+    const splatRec = {
+      mesh,
+      ownsGeo,
+      baseScaleX,
+      baseScaleY,
+      baseScaleZ,
+      animTime: 0,
+    };
+    this.splats.push(splatRec);
+    this._animSplats.push(splatRec);
+
+    // 大きい着弾のみ、壁・天井でわずかに垂れる演出を追加（床には垂れを出さない）
+    // 壁垂れは部屋の壁面で長めに、積み木等の側面は宙に浮かないよう控えめに制限
+    if (size >= PAINT_VFX_CFG.DRIP_MIN_SIZE) {
+      if (Math.abs(normal.y) < 0.7) {
+        this._spawnWallDrip(anchorPos, normal, isRoomShell ? size : size * 0.55, colorHex, mesh.renderOrder);
+      } else if (normal.y < -0.7) {
+        this._spawnCeilingDrop(anchorPos, size, colorHex);
+      }
+    }
 
     // 上限を超えたら最も古いスプラッター表示を削除（塗り面積セル自体は正確に保持）
     while (this.splats.length > this.maxSplats) {
       const oldest = this.splats.shift();
       this.group.remove(oldest.mesh);
       if (oldest.ownsGeo) oldest.mesh.geometry.dispose();
+      const aIdx = this._animSplats.indexOf(oldest);
+      if (aIdx !== -1) this._animSplats.splice(aIdx, 1);
+    }
+  }
+
+  /**
+   * 毎フレーム更新（着弾広がりアニメ・壁垂れ・天井雫ポタリ）
+   */
+  update(dt) {
+    if (dt <= 0) return;
+
+    // 1. 着弾ベチャッ広がりアニメ（0.12秒で 0.6 → 1.08 → 1.0）
+    const splatDur = PAINT_VFX_CFG.SPLAT_ANIM_DURATION;
+    for (let i = this._animSplats.length - 1; i >= 0; i--) {
+      const rec = this._animSplats[i];
+      rec.animTime += dt;
+      const t = rec.animTime / splatDur;
+      if (t >= 1) {
+        rec.mesh.scale.set(rec.baseScaleX, rec.baseScaleY, rec.baseScaleZ);
+        this._animSplats.splice(i, 1);
+      } else {
+        const s = evalSplatPopScale(t);
+        rec.mesh.scale.set(
+          rec.baseScaleX * s,
+          rec.baseScaleY * s,
+          rec.ownsGeo ? rec.baseScaleZ * s : 1
+        );
+      }
+    }
+
+    // 2. 壁のペンキ垂れ（数秒かけて粘性っぽくゆっくり伸びて止まる）
+    for (let i = this._animDrips.length - 1; i >= 0; i--) {
+      const d = this._animDrips[i];
+      if (d.delay > 0) {
+        d.delay -= dt;
+        continue;
+      }
+      d.elapsed += dt;
+      const p = Math.min(1, d.elapsed / d.duration);
+      // 最初少し速く垂れ始めて後半ねっとり減速
+      const ease = 1 - Math.pow(1 - p, 2.4);
+      const len = Math.max(0.01, d.targetLen * ease);
+      d.mesh.scale.set(d.width * (1.0 - 0.14 * ease), len, 1);
+      if (p >= 1) {
+        this._animDrips.splice(i, 1);
+      }
+    }
+
+    // 3. 天井の雫ポタリ
+    for (let i = 0; i < this._ceilingDropPool.length; i++) {
+      const drop = this._ceilingDropPool[i];
+      if (!drop.active) continue;
+      if (drop.delay > 0) {
+        drop.delay -= dt;
+        continue;
+      }
+      if (!drop.falling) {
+        drop.swellT += dt;
+        const p = Math.min(1, drop.swellT / drop.swellDur);
+        const r = drop.baseRadius * (0.25 + 0.75 * Math.sin(p * Math.PI * 0.5));
+        // 表面張力で縦に少し伸びながら膨らむ
+        drop.mesh.scale.set(r * 0.85, r * (1.0 + p * 0.7), r * 0.85);
+        if (p >= 1) {
+          drop.falling = true;
+          drop.velY = -0.35;
+        }
+      } else {
+        drop.life -= dt;
+        drop.velY -= PAINT_VFX_CFG.CEILING_DROP_GRAVITY * dt;
+        drop.mesh.position.y += drop.velY * dt;
+        const stretch = Math.min(2.4, 1.15 + Math.abs(drop.velY) * 0.08);
+        drop.mesh.scale.set(drop.baseRadius * 0.62, drop.baseRadius * stretch, drop.baseRadius * 0.62);
+        if (drop.mesh.position.y <= 0.08 || drop.life <= 0) {
+          drop.active = false;
+          drop.mesh.visible = false;
+        }
+      }
     }
   }
 
@@ -233,6 +575,19 @@ export class ArenaPaintManager {
       if (s.ownsGeo) s.mesh.geometry.dispose();
     }
     this.splats.length = 0;
+    this._animSplats.length = 0;
+
+    for (const d of this._wallDrips) {
+      this.group.remove(d.mesh);
+    }
+    this._wallDrips.length = 0;
+    this._animDrips.length = 0;
+
+    for (const drop of this._ceilingDropPool) {
+      drop.active = false;
+      drop.mesh.visible = false;
+    }
+
     this.cells.clear();
     this.counts.player = 0;
     this.counts.enemy = 0;

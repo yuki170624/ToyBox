@@ -35,6 +35,18 @@ const _axisX = new THREE.Vector3(1, 0, 0);
 const _axisY = new THREE.Vector3(0, 1, 0);
 const _axisZ = new THREE.Vector3(0, 0, 1);
 
+export const GUIDE_VFX_CFG = {
+  DASH_DENSITY: 1.55,      // 1ユニットあたりの点線サイクル数
+  FLOW_SPEED: 3.6,         // 点線が流れるスピード
+  FADE_START: 0.48,        // 末端フェード開始位置（0〜1）
+  LINE_OPACITY: 0.72,
+  RING_INNER: 0.085,
+  RING_OUTER: 0.14,
+  RING_OPACITY: 0.78,
+  RING_PULSE_SPEED: 6.5,
+  RING_PULSE_AMP: 0.1,
+};
+
 /**
  * クォータニオンから最短回転の軸・角度（rad）を抽出する（new なし）
  */
@@ -179,23 +191,71 @@ export class PlayerController {
     });
     this._syncVisibleViewModel();
 
-    // 控えめな1反射予測ガイドライン（壁に円は出さず、反射方向の細い点線のみ）
-    this._guideGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(),
-      new THREE.Vector3(0, 0, -1),
-    ]);
-    this._guideMat = new THREE.LineDashedMaterial({
-      color: 0x72e8b7,
+    // 流れる点線＋末端フェード＋反射点リング付き 1反射予測ガイド
+    this._guideTime = 0;
+    this._guideGeo = new THREE.BufferGeometry();
+    this._guideGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0, 0, -1]), 3));
+    this._guideGeo.setAttribute('aDist', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
+    this._guideGeo.setAttribute('aFrac', new THREE.BufferAttribute(new Float32Array([0, 1]), 1));
+    this._guideMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0x72e8b7) },
+        uTime: { value: 0 },
+        uDashDensity: { value: GUIDE_VFX_CFG.DASH_DENSITY },
+        uFlowSpeed: { value: GUIDE_VFX_CFG.FLOW_SPEED },
+        uFadeStart: { value: GUIDE_VFX_CFG.FADE_START },
+        uOpacity: { value: GUIDE_VFX_CFG.LINE_OPACITY },
+      },
+      vertexShader: `
+        attribute float aDist;
+        attribute float aFrac;
+        varying float vDist;
+        varying float vFrac;
+        void main() {
+          vDist = aDist;
+          vFrac = aFrac;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uTime;
+        uniform float uDashDensity;
+        uniform float uFlowSpeed;
+        uniform float uFadeStart;
+        uniform float uOpacity;
+        varying float vDist;
+        varying float vFrac;
+        void main() {
+          float cyc = fract(vDist * uDashDensity - uTime * uFlowSpeed);
+          float dash = smoothstep(0.06, 0.18, cyc) * (1.0 - smoothstep(0.58, 0.70, cyc));
+          float startFade = smoothstep(0.0, 0.035, vFrac);
+          float endFade = 1.0 - smoothstep(uFadeStart, 1.0, vFrac);
+          float alpha = dash * startFade * endFade * uOpacity;
+          if (alpha < 0.02) discard;
+          gl_FragColor = vec4(uColor, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.5,
-      dashSize: 0.34,
-      gapSize: 0.22,
       depthWrite: false,
     });
     this.bounceGuideLine = new THREE.Line(this._guideGeo, this._guideMat);
     this.bounceGuideLine.visible = false;
     this.bounceGuideLine.frustumCulled = false;
     this.scene.add(this.bounceGuideLine);
+
+    this._guideRingGeo = new THREE.RingGeometry(GUIDE_VFX_CFG.RING_INNER, GUIDE_VFX_CFG.RING_OUTER, 28);
+    this._guideRingMat = new THREE.MeshBasicMaterial({
+      color: 0x72e8b7,
+      transparent: true,
+      opacity: GUIDE_VFX_CFG.RING_OPACITY,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.bounceGuideRing = new THREE.Mesh(this._guideRingGeo, this._guideRingMat);
+    this.bounceGuideRing.visible = false;
+    this.bounceGuideRing.frustumCulled = false;
+    this.scene.add(this.bounceGuideRing);
 
     this._onShootCallback = null;
     this._onGravityCallback = null;
@@ -247,6 +307,8 @@ export class PlayerController {
     this._syncVisibleViewModel();
     this.vmRoot.position.set(0, 0, 0);
     this.vmRoot.rotation.set(0, 0, 0);
+    if (this.bounceGuideLine) this.bounceGuideLine.visible = false;
+    if (this.bounceGuideRing) this.bounceGuideRing.visible = false;
     if (Math.abs(this.camera.fov - JUICE_CFG.CAMERA.BASE_FOV) > 0.01) {
       this.camera.fov = JUICE_CFG.CAMERA.BASE_FOV;
       this.camera.updateProjectionMatrix();
@@ -469,9 +531,34 @@ export class PlayerController {
         mat.needsUpdate = true;
       }
     });
-    if (this._guideMat) {
-      this._guideMat.color.setHex(colorHex);
+    if (this._guideMat?.uniforms?.uColor) {
+      this._guideMat.uniforms.uColor.value.setHex(colorHex);
     }
+    if (this._guideRingMat) {
+      this._guideRingMat.color.setHex(colorHex);
+    }
+  }
+
+  /**
+   * 一人称ビューモデルの銃口ワールド座標を取得（マズルフラッシュ＆霧用）
+   */
+  getMuzzleWorldPosition(out = new THREE.Vector3()) {
+    if (this.isScoping || !this.vmRoot.visible) {
+      // スコープ中は視界を塞がないようカメラ直下前方を返す
+      this.camera.getWorldDirection(_v5);
+      out.copy(this.camera.position)
+        .addScaledVector(_v5, 0.72)
+        .addScaledVector(this.visualUp, -0.18);
+      return out;
+    }
+    const mesh = this.vmById.get(this._displayedWeaponId || this.getWeapon().id);
+    if (mesh && mesh.userData?.muzzleOffset) {
+      this.camera.updateMatrixWorld(true);
+      out.copy(mesh.userData.muzzleOffset);
+      return mesh.localToWorld(out);
+    }
+    this.camera.getWorldDirection(_v5);
+    return out.copy(this.camera.position).addScaledVector(_v5, 0.65);
   }
 
   setScoping(active) {
@@ -750,6 +837,7 @@ export class PlayerController {
    */
   updateVisualsOnly(visualDt, realDt = visualDt) {
     if (this.bounceGuideLine) this.bounceGuideLine.visible = false;
+    if (this.bounceGuideRing) this.bounceGuideRing.visible = false;
     this.syncCamera(visualDt, realDt);
   }
 
@@ -772,6 +860,7 @@ export class PlayerController {
 
     if (!this.enabled || !this.alive) {
       if (this.bounceGuideLine) this.bounceGuideLine.visible = false;
+      if (this.bounceGuideRing) this.bounceGuideRing.visible = false;
       if (this.enabled && !this.alive) {
         this.syncCamera(visualDt, realDt);
       }
@@ -972,11 +1061,22 @@ export class PlayerController {
 
     // バネ駆動ビューモデル更新＋1反射予測ガイド更新
     this._updateViewModel(visualDt, horizVel.length(), wCfg);
-    this._updateBounceGuide(arenaMeshes, wCfg);
+    this._updateBounceGuide(arenaMeshes, wCfg, realDt);
   }
 
-  _updateBounceGuide(arenaMeshes, wCfg) {
+  _updateBounceGuide(arenaMeshes, wCfg, dt = 0.016) {
     if (!this.bounceGuideLine || !arenaMeshes) return;
+    if (!this.enabled || !this.alive) {
+      this.bounceGuideLine.visible = false;
+      if (this.bounceGuideRing) this.bounceGuideRing.visible = false;
+      return;
+    }
+
+    this._guideTime += dt;
+    if (this._guideMat?.uniforms?.uTime) {
+      this._guideMat.uniforms.uTime.value = this._guideTime;
+    }
+
     const dir = _v1;
     this.camera.getWorldDirection(dir);
     _ray.set(this.camera.position, dir);
@@ -986,6 +1086,7 @@ export class PlayerController {
     const hits = _ray.intersectObjects(arenaMeshes, false);
     if (hits.length === 0) {
       this.bounceGuideLine.visible = false;
+      if (this.bounceGuideRing) this.bounceGuideRing.visible = false;
       return;
     }
 
@@ -1009,8 +1110,24 @@ export class PlayerController {
     posAttr.setXYZ(0, start.x, start.y, start.z);
     posAttr.setXYZ(1, end.x, end.y, end.z);
     posAttr.needsUpdate = true;
-    this.bounceGuideLine.computeLineDistances();
+
+    const distAttr = this._guideGeo.attributes.aDist;
+    distAttr.setX(0, 0);
+    distAttr.setX(1, segLen);
+    distAttr.needsUpdate = true;
+
     this.bounceGuideLine.visible = true;
+
+    if (this.bounceGuideRing) {
+      this.bounceGuideRing.position.copy(hit.point).addScaledVector(normal, 0.032);
+      _q1.setFromUnitVectors(_axisZ, normal);
+      this.bounceGuideRing.quaternion.copy(_q1);
+      const pulse = prefersReducedMotion()
+        ? 1.0
+        : 1.0 + Math.sin(this._guideTime * GUIDE_VFX_CFG.RING_PULSE_SPEED) * GUIDE_VFX_CFG.RING_PULSE_AMP;
+      this.bounceGuideRing.scale.setScalar(pulse);
+      this.bounceGuideRing.visible = true;
+    }
   }
 
   /**

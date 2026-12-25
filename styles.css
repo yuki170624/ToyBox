@@ -114,15 +114,20 @@ kbd {
 .screw.bl { bottom: 9px; left: 8px; }
 .screw.br { bottom: 9px; right: 8px; }
 
-/* ---------- 画面フラッシュ ---------- */
+/* ---------- 画面フラッシュ & 低HP補色ビネット ---------- */
 #damage-flash,
-#gravity-flash {
+#gravity-flash,
+#low-hp-vignette {
   position: fixed;
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.24s ease-out;
   z-index: 15;
+}
+
+#damage-flash,
+#gravity-flash {
+  transition: opacity 0.24s ease-out;
 }
 
 #damage-flash {
@@ -131,6 +136,19 @@ kbd {
 
 #gravity-flash {
   background: radial-gradient(circle at center, transparent 46%, rgba(24, 220, 255, 0.34) 100%);
+}
+
+#low-hp-vignette {
+  --low-hp-col: rgba(255, 118, 152, 0.52);
+  --low-hp-edge: rgba(190, 42, 86, 0.68);
+  z-index: 16;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 48%,
+    var(--low-hp-col) 84%,
+    var(--low-hp-edge) 100%
+  );
+  transition: opacity 0.18s ease-out;
 }
 
 /* ---------- スナイパースコープ（トイ・オプティクス） ---------- */
@@ -431,37 +449,237 @@ kbd {
 }
 
 #hit-marker {
+  --hm-col: var(--cyan);
+  --hm-gap: 6px;
+  --hm-len: 10px;
+  --hm-thick: 2.8px;
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 28px;
-  height: 28px;
+  width: 48px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 26;
+  animation: hit-pop-new 0.18s cubic-bezier(0.24, 1.75, 0.5, 1);
+}
+
+@keyframes hit-pop-new {
+  0%   { transform: translate(-50%, -50%) scale(1.48); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+
+@keyframes hit-zero-shake {
+  0%   { transform: translate(-50%, -50%) scale(1.18); }
+  25%  { transform: translate(calc(-50% - 3px), -50%) scale(0.96); }
+  55%  { transform: translate(calc(-50% + 3px), -50%) scale(0.96); }
+  100% { transform: translate(-50%, -50%) scale(0.92); }
+}
+
+@keyframes hit-kill-burst {
+  0%   { transform: translate(-50%, -50%) scale(1.75) rotate(-8deg); }
+  65%  { transform: translate(-50%, -50%) scale(1.06) rotate(2deg); }
+  100% { transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+}
+
+.hm-tick {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--hm-len);
+  height: var(--hm-thick);
+  border-radius: 99px;
+  background: var(--hm-col);
+  box-shadow: 0 0 0 1px rgba(18, 24, 40, 0.65), 0 0 8px var(--hm-col);
+  transform-origin: left center;
+}
+
+.hm-tick.t1 { transform: translateY(-50%) rotate(45deg) translateX(var(--hm-gap)); }
+.hm-tick.t2 { transform: translateY(-50%) rotate(135deg) translateX(var(--hm-gap)); }
+.hm-tick.t3 { transform: translateY(-50%) rotate(225deg) translateX(var(--hm-gap)); }
+.hm-tick.t4 { transform: translateY(-50%) rotate(315deg) translateX(var(--hm-gap)); }
+
+.hm-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  transform: translate(-50%, -50%) scale(0.8);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 0反射（0 DMG）：小さく細い灰色の×＋振動 */
+#hit-marker.hit-zero {
+  --hm-col: #b6bfce;
+  --hm-gap: 3px;
+  --hm-len: 6.5px;
+  --hm-thick: 2px;
+  animation: hit-zero-shake 0.16s ease-out;
+}
+#hit-marker.hit-zero .hm-tick {
+  box-shadow: 0 0 0 1px rgba(24, 30, 44, 0.72);
+}
+
+/* 1反射通常命中 */
+#hit-marker.hit-bounce {
+  --hm-col: #ffffff;
+  --hm-gap: 6px;
+  --hm-len: 10px;
+  --hm-thick: 2.8px;
+}
+
+/* 2反射以上：大きめ＋ひし形ダイヤリング */
+#hit-marker.hit-multi {
+  --hm-col: #36e8ff;
+  --hm-gap: 7px;
+  --hm-len: 13px;
+  --hm-thick: 3.2px;
+}
+#hit-marker.hit-multi .hm-ring {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: 2px solid var(--hm-col);
+  box-shadow: 0 0 10px var(--hm-col);
+  opacity: 0.92;
   transform: translate(-50%, -50%) rotate(45deg);
-  animation: hit-pop 0.16s cubic-bezier(0.25, 1.7, 0.5, 1);
 }
 
-@keyframes hit-pop {
-  0%   { transform: translate(-50%, -50%) rotate(45deg) scale(1.45); }
-  100% { transform: translate(-50%, -50%) rotate(45deg) scale(1); }
+/* ヘッドショット：鮮やかゴールド＋円形ターゲットリング */
+#hit-marker.hit-head {
+  --hm-col: #ffd438;
+  --hm-gap: 7px;
+  --hm-len: 14px;
+  --hm-thick: 3.4px;
 }
-
-#hit-marker::before,
-#hit-marker::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  background: currentColor;
-  border-radius: 2px;
-  box-shadow: 0 0 6px currentColor;
+#hit-marker.hit-head .hm-ring {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2.4px solid #ff8c1a;
+  box-shadow: 0 0 12px rgba(255, 212, 56, 0.95);
+  opacity: 0.95;
   transform: translate(-50%, -50%);
 }
-#hit-marker::before { width: 22px; height: 3px; }
-#hit-marker::after  { width: 3px; height: 22px; }
 
-#hit-marker.hit-bounce { color: var(--cyan); }
-#hit-marker.hit-head   { color: var(--yellow); }
-#hit-marker.hit-zero   { color: #cfd6e4; }
+/* キル確定：特大鮮紅＋二重リングバースト */
+#hit-marker.hit-kill {
+  --hm-col: #ff4468;
+  --hm-gap: 8px;
+  --hm-len: 17px;
+  --hm-thick: 3.8px;
+  animation: hit-kill-burst 0.28s cubic-bezier(0.22, 1.65, 0.45, 1);
+}
+#hit-marker.hit-kill .hm-ring {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2.5px solid #ffe066;
+  box-shadow: 0 0 14px rgba(255, 68, 104, 0.95), inset 0 0 8px rgba(255, 224, 102, 0.7);
+  opacity: 0.95;
+  transform: translate(-50%, -50%);
+}
+
+/* ---------- ワールド空間ダメージ数字 ---------- */
+#damage-numbers-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 23;
+}
+
+.dmg-num {
+  position: fixed;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  text-shadow:
+    0 2px 0 rgba(16, 22, 38, 0.88),
+    0 0 10px rgba(16, 22, 38, 0.45);
+  -webkit-text-stroke: 1.2px rgba(18, 24, 42, 0.85);
+}
+
+.dmg-bounce-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(20, 26, 44, 0.84);
+  border: 1.2px solid currentColor;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+  letter-spacing: 0.02em;
+  transform: translateY(-2px);
+}
+
+.dmg-val {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.dmg-num.is-zero {
+  color: #bfc8d8;
+}
+.dmg-num.is-zero .dmg-val {
+  font-size: 16px;
+}
+.dmg-num.is-zero .dmg-bounce-tag {
+  font-size: 9.5px;
+  opacity: 0.85;
+}
+
+.dmg-num.is-multi .dmg-val {
+  font-size: 28px;
+}
+
+.dmg-num.is-head {
+  color: #ffe066 !important;
+}
+.dmg-num.is-head .dmg-val {
+  font-size: 31px;
+}
+
+.dmg-num.is-kill {
+  color: #ff6b86 !important;
+}
+.dmg-num.is-kill .dmg-val {
+  font-size: 34px;
+}
+
+/* ---------- 被弾方向インジケーター（重力対応） ---------- */
+#damage-dir-layer {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 240px;
+  height: 240px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 24;
+}
+
+.dmg-dir-arc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: center center;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 8px rgba(244, 63, 94, 0.7));
+}
 
 /* ---------- ヒット通知・キル通知バッジ ---------- */
 #feedback-banner {
@@ -492,21 +710,88 @@ kbd {
   --kb: var(--yellow);
   position: absolute;
   left: 50%;
-  top: 16%;
+  top: 15.5%;
   transform: translateX(-50%);
-  padding: 10px 26px 13px;
-  border-radius: 16px;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 24px 12px;
+  border-radius: 18px;
   color: #1e2436;
-  background: linear-gradient(180deg, #fff6cc 0%, var(--kb) 85%);
-  border: 2px solid rgba(30, 36, 54, 0.25);
+  background: linear-gradient(180deg, #fffdf4 0%, color-mix(in srgb, var(--kb) 72%, #fff) 48%, var(--kb) 100%);
+  border: 2px solid rgba(30, 36, 54, 0.24);
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.8),
+    inset 0 2px 0 rgba(255, 255, 255, 0.88),
     inset 0 -4px 0 rgba(0, 0, 0, 0.16),
     0 14px 28px rgba(18, 26, 46, 0.34);
   animation: toy-pop 0.3s cubic-bezier(0.3, 1.65, 0.5, 1);
+  z-index: 28;
+}
+
+#kill-banner.is-victim {
+  background: linear-gradient(180deg, #2d3448 0%, #1d2334 100%);
+  color: #ffffff;
+  border-color: var(--kb);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 14px 28px rgba(15, 20, 36, 0.48),
+    0 0 18px color-mix(in srgb, var(--kb) 45%, transparent);
+}
+
+.kb-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.kb-tags {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 9px 2.5px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  background: rgba(24, 31, 49, 0.88);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.kb-chip.is-head {
+  background: linear-gradient(180deg, #ffd438, #f59e0b);
+  color: #2c1800;
+  border-color: rgba(120, 62, 0, 0.35);
+}
+
+.kb-chip.is-multi {
+  background: linear-gradient(180deg, #36e8ff, #0ea5e9);
+  color: #082032;
+  border-color: rgba(8, 32, 50, 0.28);
+}
+
+.kb-chip.is-weapon {
+  background: rgba(255, 255, 255, 0.72);
+  color: #1e2436;
+  border-color: rgba(30, 36, 54, 0.18);
+}
+
+#kill-banner.is-victim .kb-chip.is-weapon {
+  background: rgba(255, 255, 255, 0.14);
+  color: #e2e8f5;
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 @keyframes toy-pop {
