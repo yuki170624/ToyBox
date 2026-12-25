@@ -69,9 +69,9 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
   --dur-fast: 110ms;
-  --dur-base: 220ms;
-  --dur-slow: 360ms;
-  --dur-stagger: 40ms;
+  --dur-base: 200ms;
+  --dur-slow: 300ms;
+  --dur-stagger: 32ms;
 
   --hud-scale: 1;
 }
@@ -1478,18 +1478,17 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding: 14px;
   background:
-    radial-gradient(circle at 50% 35%, rgba(255, 248, 230, 0.16) 0%, rgba(16, 26, 48, 0.52) 100%);
-  backdrop-filter: blur(5px);
+    radial-gradient(circle at 50% 42%, rgba(255, 248, 230, 0.02) 0%, rgba(16, 26, 48, 0.24) 100%);
+  backdrop-filter: none;
   opacity: 1;
-  transition: opacity var(--dur-base) var(--ease-out-quint), backdrop-filter var(--dur-base) var(--ease-out-quint);
+  transition: opacity var(--dur-base) var(--ease-out-quint);
 }
 
 #menu-overlay.is-overlay-hidden {
   opacity: 0;
   pointer-events: none;
-  backdrop-filter: blur(0px);
 }
 
 #menu-overlay.is-overlay-hidden .menu-panel {
@@ -1497,13 +1496,13 @@ kbd {
   opacity: 0;
 }
 
-/* リザルト時は背景の3D勝敗ポーズ2体がよく見える下寄りショーケース配置 */
+/* リザルト時は背景の3D勝敗ポーズ2体が鮮明に見える下寄りショーケース配置 */
 #menu-overlay.is-result {
   align-items: flex-end;
-  padding-bottom: 18px;
+  padding-bottom: 16px;
   background:
-    linear-gradient(180deg, rgba(16, 26, 48, 0.04) 0%, rgba(16, 26, 48, 0.18) 44%, rgba(16, 26, 48, 0.58) 100%);
-  backdrop-filter: blur(1.5px);
+    linear-gradient(180deg, rgba(16, 26, 48, 0.0) 0%, rgba(16, 26, 48, 0.08) 46%, rgba(16, 26, 48, 0.48) 100%);
+  backdrop-filter: none;
 }
 
 #menu-overlay.is-result .pkg-top-bar,
@@ -1529,12 +1528,12 @@ kbd {
 
 .menu-panel {
   position: relative;
-  width: min(740px, 100%);
+  width: min(650px, 100%);
   max-height: calc(100vh - 24px);
   overflow-y: auto;
-  padding: 14px 26px 18px;
+  padding: 14px 24px 18px;
   border-radius: var(--radius-2xl);
-  background: linear-gradient(180deg, var(--shell-top) 0%, var(--shell-mid) 65%, var(--shell-bot) 100%);
+  background: linear-gradient(180deg, rgba(253, 251, 246, 0.96) 0%, rgba(246, 240, 228, 0.96) 65%, rgba(234, 224, 206, 0.96) 100%);
   border: 2px solid rgba(25, 32, 52, 0.22);
   box-shadow:
     inset 0 2.5px 0 #ffffff,
@@ -2900,26 +2899,26 @@ kbd {
   50%      { transform: rotate(var(--base-rot, 0deg)) translateY(calc(var(--base-y, 0px) - 3px)); }
 }
 
-/* ---------- 2. 画面遷移（旧画面フェード＋縮小 / 新画面 40ms stagger出現） ---------- */
+/* ---------- 2. 画面遷移（旧画面フェード＋縮小 / 新画面 32ms stagger出現） ---------- */
 .menu-section {
   transform-origin: center top;
-  transition: opacity 165ms var(--ease-out-quint), transform 165ms var(--ease-out-quint);
+  transition: opacity 115ms var(--ease-out-quint), transform 115ms var(--ease-out-quint);
 }
 
 .menu-section.is-exiting {
   opacity: 0;
-  transform: scale(0.955) translateY(-4px);
+  transform: scale(0.965) translateY(-4px);
   pointer-events: none;
 }
 
+/* opacity:0 を直書きせず animation-fill-mode: both で制御し、後続のアニメーション上書きで要素が消えないようにする */
 .menu-section.is-entering > * {
-  opacity: 0;
-  animation: stagger-enter var(--dur-slow) var(--ease-out-quint) forwards;
+  animation: stagger-enter var(--dur-slow) var(--ease-out-quint) both;
   animation-delay: calc(var(--stagger-i, 0) * var(--dur-stagger));
 }
 
 @keyframes stagger-enter {
-  0%   { opacity: 0; transform: translateY(12px) scale(0.985); }
+  0%   { opacity: 0.01; transform: translateY(8px) scale(0.99); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -3622,6 +3621,67 @@ kbd {
   display: grid;
   grid-template-columns: 1.25fr 1fr;
   gap: 10px;
+}
+
+/* 1280x720 等の標準ノートPC高さでもスクロールなしでホーム画面・ロードアウト画面が収まる調整 */
+@media (max-height: 790px) {
+  .menu-panel {
+    padding: 10px 20px 13px;
+  }
+  .pkg-top-bar {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+  .brand-header {
+    margin-bottom: 8px;
+  }
+  .brand-title {
+    margin: 2px 0 6px;
+    font-size: 36px;
+  }
+  .title-blocks i {
+    width: 36px;
+    height: 38px;
+    font-size: 23px;
+  }
+  .brand-sub {
+    margin: 0 0 7px;
+    font-size: 12px;
+  }
+  .rule-strip {
+    padding: 5px 10px;
+  }
+  .menu-section {
+    gap: 7px;
+  }
+  .mode-block {
+    gap: 5px;
+  }
+  .btn {
+    padding: 8px 12px 10px;
+    font-size: 13.5px;
+  }
+  .btn-rule,
+  .btn-stage {
+    padding: 7px 11px 9px;
+  }
+  .btn-diff {
+    padding: 8px 11px 10px;
+    gap: 2px;
+  }
+  .diff-name {
+    font-size: 18px;
+  }
+  .controls-tray {
+    padding: 6px 9px;
+    gap: 4px 6px;
+  }
+  .lo-preview-stage {
+    height: 124px;
+  }
+  .lo-blister {
+    height: 32px;
+  }
 }
 
 /* ---------- 9. レスポンシブ補強（1280×720〜2560×1440 ＆ 狭幅対応） ---------- */

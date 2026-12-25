@@ -91,7 +91,8 @@ export class WeaponPreviewStage {
   }
 
   _ensureInit() {
-    if (this.initialized || !this.canvas) return false;
+    if (this.initialized) return true;
+    if (!this.canvas) return false;
     try {
       this.renderer = new THREE.WebGLRenderer({
         canvas: this.canvas,
@@ -177,20 +178,24 @@ export class WeaponPreviewStage {
     }
 
     const gun = buildToyGunMesh(weaponId, this.inkColorHex);
-    // バウンディングボックスから中心・サイズを自動正規化して画面枠に綺麗に収める
+    // 回転前にバウンディングボックスから中心・サイズを自動正規化して全8種を台座中央へ収める
+    gun.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(gun);
     const center = new THREE.Vector3();
     const size = new THREE.Vector3();
     box.getCenter(center);
     box.getSize(size);
     const maxDim = Math.max(size.x, size.y, size.z, 0.01);
-    const normScale = 0.92 / maxDim;
+    const normScale = 0.94 / maxDim;
+
+    const pivot = new THREE.Group();
+    gun.position.sub(center);
+    pivot.add(gun);
+    // 銃口が右寄り手前に向く見栄え角度へ揃える
+    pivot.rotation.y = -Math.PI * 0.5;
 
     holder = new THREE.Group();
-    gun.position.sub(center);
-    // 横向き（銃口が右寄り手前に向く見栄え角度）に揃える
-    gun.rotation.y = Math.PI * 0.5;
-    holder.add(gun);
+    holder.add(pivot);
     holder.scale.setScalar(normScale);
     holder.userData.baseScale = normScale;
     holder.userData.gunMesh = gun;
@@ -229,7 +234,10 @@ export class WeaponPreviewStage {
     target.visible = true;
     if (animatePop && prev !== this.currentWeaponId) {
       this._popTimer = PREVIEW_CFG.SWITCH_POP_DURATION;
-      this._velYaw = 1.8;
+      this._velYaw = 2.2;
+      if (!this._dragging) {
+        this._yaw = PREVIEW_CFG.BASE_YAW;
+      }
     }
     this._syncSize();
     this.renderOnce();

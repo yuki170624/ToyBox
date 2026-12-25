@@ -28,8 +28,8 @@ export const HUD_VFX_CFG = {
   KILL_SAT_DURATION: 0.72,     // 彩度アップ全体の長さ（秒）
 
   // P4: 画面遷移・HUDモーション・カウントアップ調整定数
-  SCREEN_EXIT_MS: 160,         // 旧画面のフェード＋縮小退場時間
-  OVERLAY_HIDE_MS: 210,        // メニューオーバーレイのフェードアウト時間
+  SCREEN_EXIT_MS: 115,         // 旧画面のフェード＋縮小退場時間
+  OVERLAY_HIDE_MS: 190,        // メニューオーバーレイのフェードアウト時間
   HP_GHOST_DELAY: 0.24,        // HP減少後、白い遅延バーが追いかけ始めるまでの溜め時間（秒）
   HP_GHOST_SPEED: 7.2,         // 白い遅延バーの追従速度（指数補間係数）
   TURF_LERP_SPEED: 8.5,        // ナワバリ塗り比率の滑らか追従速度
@@ -169,6 +169,7 @@ export class HudManager {
     this._currentScreen = 'home';
     this._screenSeq = 0;
     this._screenTimer = null;
+    this._staggerCleanTimer = null;
     this._overlayHideTimer = null;
 
     this._prevPlayerScore = 0;
@@ -297,6 +298,10 @@ export class HudManager {
 
   _applyStaggerEnter(sectionEl) {
     if (!sectionEl) return;
+    if (this._staggerCleanTimer) {
+      clearTimeout(this._staggerCleanTimer);
+      this._staggerCleanTimer = null;
+    }
     sectionEl.classList.remove('is-exiting', 'is-entering');
     const children = Array.from(sectionEl.children);
     children.forEach((child, idx) => {
@@ -304,6 +309,16 @@ export class HudManager {
     });
     void sectionEl.offsetWidth;
     sectionEl.classList.add('is-entering');
+    const totalMs = Math.min(children.length, 10) * 32 + 340;
+    this._staggerCleanTimer = setTimeout(() => {
+      sectionEl.classList.remove('is-entering');
+      this._staggerCleanTimer = null;
+    }, totalMs);
+  }
+
+  setHudFaded(faded) {
+    if (!this.hud) return;
+    this.hud.classList.toggle('is-hud-fading', Boolean(faded));
   }
 
   setHudScale(scale) {

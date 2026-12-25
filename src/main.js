@@ -38,24 +38,36 @@ export const MATCH_INTRO_CFG = {
 
 const STAGE_SHOWCASE_CFG = {
   dreamland: {
-    titlePPos: [-4.8, 2.21, 0],
-    titlePYaw: Math.PI * 0.5,
-    titleEPos: [4.8, 2.21, 0],
-    titleEYaw: -Math.PI * 0.5,
-    resultPPos: [-1.55, 2.21, 5.05],
-    resultEPos: [1.55, 2.21, 5.05],
-    resultLook: [0, 3.25, 5.05],
-    resultCamBase: [0, 3.62, 9.7],
+    // タイトル背景：メニューパネルの左右両脇に2体が大きく映るフロント・ジオラマ配置
+    titlePPos: [-4.5, 2.21, 5.1],
+    titlePYaw: -Math.PI * 0.80,   // 正面(-Z)をカメラ(+Z)寄り中央向きに
+    titleEPos: [4.5, 2.21, 5.1],
+    titleEYaw: Math.PI * 0.80,
+    titleCamCenter: [0, 3.05, 5.1],
+    titleCamRadius: 9.2,
+    titleCamHeight: 4.15,
+    // リザルト画面：画面上半分のど真ん中に2体が正面向きで大きく映る構図
+    resultPPos: [-1.55, 2.21, 5.1],
+    resultPYaw: -Math.PI * 0.90,
+    resultEPos: [1.55, 2.21, 5.1],
+    resultEYaw: Math.PI * 0.90,
+    resultLook: [0, 2.55, 5.1],
+    resultCamBase: [0, 3.48, 9.75],
   },
   toybox: {
-    titlePPos: [-2.2, 0.03, 5.5],
-    titlePYaw: Math.PI * 0.44,
-    titleEPos: [2.2, 0.03, 5.5],
-    titleEYaw: -Math.PI * 0.44,
+    titlePPos: [-3.15, 0.03, 5.5],
+    titlePYaw: -Math.PI * 0.80,
+    titleEPos: [3.15, 0.03, 5.5],
+    titleEYaw: Math.PI * 0.80,
+    titleCamCenter: [0, 1.15, 5.5],
+    titleCamRadius: 7.4,
+    titleCamHeight: 2.55,
     resultPPos: [-1.45, 0.03, 5.5],
+    resultPYaw: -Math.PI * 0.90,
     resultEPos: [1.45, 0.03, 5.5],
-    resultLook: [0, 1.15, 5.5],
-    resultCamBase: [0, 1.62, 9.85],
+    resultEYaw: Math.PI * 0.90,
+    resultLook: [0, 0.55, 5.5],
+    resultCamBase: [0, 1.52, 9.85],
   },
 };
 
@@ -98,6 +110,8 @@ const _introEndQuat = new THREE.Quaternion();
 const _introLookTarget = new THREE.Vector3();
 const _introBackDir = new THREE.Vector3();
 const _introLookMat = new THREE.Matrix4();
+const _introRay = new THREE.Raycaster();
+const _introRayDir = new THREE.Vector3();
 const _resultLookTarget = new THREE.Vector3();
 const _showcaseUp = new THREE.Vector3(0, 1, 0);
 
@@ -251,13 +265,15 @@ function stageResultDiorama(playerWon) {
   playerFigure.setLayer(0);
   playerFigure.setVisible(true);
   playerFigure.root.position.set(cfg.resultPPos[0], cfg.resultPPos[1], cfg.resultPPos[2]);
-  playerFigure.root.quaternion.setFromAxisAngle(_showcaseUp, 0.2);
+  playerFigure.root.quaternion.setFromAxisAngle(_showcaseUp, cfg.resultPYaw);
   playerFigure.playPose(playerWon ? 'victory' : 'defeat');
+  playerFigure.updateAnimation({ dt: 0.016 });
 
   enemyFigure.setVisible(true);
   enemyFigure.root.position.set(cfg.resultEPos[0], cfg.resultEPos[1], cfg.resultEPos[2]);
-  enemyFigure.root.quaternion.setFromAxisAngle(_showcaseUp, -0.2);
+  enemyFigure.root.quaternion.setFromAxisAngle(_showcaseUp, cfg.resultEYaw);
   enemyFigure.playPose(playerWon ? 'defeat' : 'victory');
+  enemyFigure.updateAnimation({ dt: 0.016 });
 
   player.vmRoot.visible = false;
   if (player.bounceGuideLine) player.bounceGuideLine.visible = false;
@@ -269,6 +285,7 @@ function cancelMatchIntro() {
   matchIntro.phase = 'idle';
   matchIntro.timer = 0;
   hud.hideIntroOverlay();
+  hud.setHudFaded(false);
 }
 
 function beginMatchIntro({ enemyName = 'NPC', isPractice = false }) {
@@ -286,6 +303,9 @@ function beginMatchIntro({ enemyName = 'NPC', isPractice = false }) {
   matchIntro.countNum = 3;
   matchIntro.enemyName = enemyName;
 
+  // VSカード＆ズーム中は戦闘HUDを隠して見栄えをクリーンにし、カウントダウン開始時にフェードイン
+  hud.setHudFaded(true);
+
   // カウントダウン中は移動・射撃不可（GO! の瞬間に解禁）
   player.enabled = false;
   player.setScoping(false);
@@ -298,10 +318,10 @@ function beginMatchIntro({ enemyName = 'NPC', isPractice = false }) {
   _introEndPos.copy(camera.position);
   _introEndQuat.copy(camera.quaternion);
 
-  // 俯瞰スタート位置（プレイヤーの背後上空からアリーナ方向を見下ろす）
+  // 俯瞰スタート位置（プレイヤーの背後上空からアリーナ方向を見下ろし、障害物レイキャストで貫通を完全防止）
   _introBackDir.set(0, 0, 1).applyQuaternion(_introEndQuat).normalize();
-  const backDist = arena.stageId === 'dreamland' ? 11.5 : 7.8;
-  const liftY = arena.stageId === 'dreamland' ? 6.8 : 4.6;
+  const backDist = arena.stageId === 'dreamland' ? 9.5 : 5.6;
+  const liftY = arena.stageId === 'dreamland' ? 6.4 : 4.8;
   const halfW = arena.stageCfg.width * 0.5 - 2.4;
   const halfD = arena.stageCfg.depth * 0.5 - 2.4;
   _introStartPos.copy(_introEndPos)
@@ -310,6 +330,21 @@ function beginMatchIntro({ enemyName = 'NPC', isPractice = false }) {
   _introStartPos.x = THREE.MathUtils.clamp(_introStartPos.x, -halfW, halfW);
   _introStartPos.z = THREE.MathUtils.clamp(_introStartPos.z, -halfD, halfD);
   _introStartPos.y = Math.min(arena.stageCfg.height - 2.2, _introStartPos.y);
+
+  // 自視点 → 俯瞰スタート位置への視線上に障害物（本・積み木・壁）があれば手前に安全クランプ
+  _introRayDir.copy(_introStartPos).sub(_introEndPos);
+  const rayDist = _introRayDir.length();
+  if (rayDist > 0.5 && arena.raycastMeshes && arena.raycastMeshes.length > 0) {
+    _introRayDir.divideScalar(rayDist);
+    _introRay.set(_introEndPos, _introRayDir);
+    _introRay.near = 0.2;
+    _introRay.far = rayDist;
+    const hits = _introRay.intersectObjects(arena.raycastMeshes, false);
+    if (hits.length > 0) {
+      const safeDist = Math.max(1.2, hits[0].distance - 1.1);
+      _introStartPos.copy(_introEndPos).addScaledVector(_introRayDir, safeDist);
+    }
+  }
 
   _introLookTarget.copy(_introEndPos).addScaledVector(_introBackDir, -6.0);
   _introLookTarget.y = Math.max(1.2, _introEndPos.y - 0.35);
@@ -360,6 +395,7 @@ function updateMatchIntro(dt) {
       matchIntro.timer = 0;
       matchIntro.countNum = 3;
       player.vmRoot.visible = true;
+      hud.setHudFaded(false);
       camera.position.copy(_introEndPos);
       camera.quaternion.copy(_introEndQuat);
       hud.showIntroCountdown('3', false);
@@ -794,12 +830,14 @@ function openLoadoutSelect({ mode, diff = 'normal', role = 'host', roomCode = ''
 
   renderLoadoutUI();
   hud.showScreen('loadout');
-  // 画面遷移のレイアウト確定後に3D回転プレビューを起動
-  setTimeout(() => {
+  // 画面遷移のレイアウト確定後に3D回転プレビューを起動（即座＆遷移後の二重同期）
+  const activatePreview = () => {
     if (!loadoutState.active) return;
     weaponPreview.setActive(true);
     updateLoadoutShowcase(loadoutState.focusedWeaponId, false);
-  }, 190);
+  };
+  requestAnimationFrame(activatePreview);
+  setTimeout(activatePreview, 200);
 }
 
 function launchPendingMatch() {
@@ -1912,17 +1950,17 @@ function animate() {
 
   if (state.mode === 'title') {
     hitStop.reset();
-    const isDream = arena.stageId === 'dreamland';
-    const orbitR = isDream ? 24.5 : 15.8;
-    const baseH = isDream ? 9.6 : 6.4;
-    const lookY = isDream ? 3.5 : 1.9;
-    const orbitSpeed = prefersReducedMotion() ? 0.04 : 0.13;
+    const cfg = getShowcaseCfg();
+    // メニューパネルの左右両脇に2体の人形がはっきり映りつつ、背景のおもちゃアリーナをゆったり周回スイープ
+    const sweepSpeed = prefersReducedMotion() ? 0.08 : 0.26;
+    const sweepAngle = Math.sin(elapsed * sweepSpeed) * 0.26;
+    const r = cfg.titleCamRadius;
     camera.position.set(
-      Math.cos(elapsed * orbitSpeed) * orbitR,
-      baseH + Math.sin(elapsed * 0.22) * 1.4,
-      Math.sin(elapsed * orbitSpeed) * orbitR
+      cfg.titleCamCenter[0] + Math.sin(sweepAngle) * r,
+      cfg.titleCamHeight + Math.sin(elapsed * 0.35) * 0.28,
+      cfg.titleCamCenter[2] + Math.cos(sweepAngle) * r
     );
-    camera.lookAt(0, lookY, isDream ? 0 : 2.8);
+    camera.lookAt(cfg.titleCamCenter[0], cfg.titleCamCenter[1], cfg.titleCamCenter[2]);
     // タイトル背景で2体の人形が待機アニメ（呼吸・重心揺れ・見回し）を再生
     playerFigure.updateAnimation({ dt: realDt });
     enemyFigure.updateAnimation({ dt: realDt });

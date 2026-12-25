@@ -11,17 +11,17 @@ import { ARENA } from './constants.js';
 export const FIGURE_ANIM_CFG = {
   // 1. 待機アニメ（呼吸・重心移動・見回し）
   IDLE: {
-    BREATH_PERIOD_SEC: 3.2,
-    BREATH_SCALE_AMP: 0.015,       // 胸スケール 1.0〜1.015
-    SWAY_PERIOD_SEC: 4.8,
-    SWAY_POS_X: 0.026,
-    SWAY_TILT_Z: 0.048,
-    LOOK_INTERVAL_MIN: 6.0,        // 見回し間隔 6〜10秒
-    LOOK_INTERVAL_MAX: 10.0,
-    LOOK_HOLD_MIN: 0.85,
-    LOOK_HOLD_MAX: 1.45,
-    LOOK_YAW_MIN: 0.30,
-    LOOK_YAW_MAX: 0.54,
+    BREATH_PERIOD_SEC: 2.9,
+    BREATH_SCALE_AMP: 0.024,       // 胸スケール 1.0〜1.024（視覚的に分かる柔らかな呼吸）
+    SWAY_PERIOD_SEC: 4.0,
+    SWAY_POS_X: 0.038,
+    SWAY_TILT_Z: 0.068,
+    LOOK_INTERVAL_MIN: 3.0,        // 見回し間隔 3〜5.6秒
+    LOOK_INTERVAL_MAX: 5.6,
+    LOOK_HOLD_MIN: 0.95,
+    LOOK_HOLD_MAX: 1.55,
+    LOOK_YAW_MIN: 0.38,
+    LOOK_YAW_MAX: 0.64,
   },
 
   // 2. 二次運動（大きな丸頭と銃のバネ揺れ戻し）
@@ -771,13 +771,13 @@ export class ActionFigure {
 
       this.neck.rotation.set(-0.18 + Math.sin(t * 5.6) * 0.12, Math.sin(t * 2.8) * 0.18, Math.cos(t * 5.6) * 0.10);
 
-      // 右手は銃を空へ高く掲げる！左手も元気よくバンザイ振り
-      this.armR.shoulder.rotation.set(Math.PI * 0.88 + Math.sin(t * 5.6) * 0.16, -0.1, -0.26);
-      this.armR.elbow.rotation.set(0.18, 0, 0);
-      this.armR.wrist.rotation.set(-0.25, 0, 0);
+      // 右手は銃を空へ高く掲げる！左手も元気よくV字バンザイ振り（XYZ順なので常に右+Z / 左-Zで外開き）
+      this.armR.shoulder.rotation.set(Math.PI * 0.84 + Math.sin(t * 5.6) * 0.16, -0.08, 0.44 + Math.sin(t * 5.6) * 0.06);
+      this.armR.elbow.rotation.set(0.20, 0, 0);
+      this.armR.wrist.rotation.set(-0.22, 0, 0);
 
-      this.armL.shoulder.rotation.set(Math.PI * 0.72 + Math.cos(t * 5.6) * 0.22, 0.2, 0.42);
-      this.armL.elbow.rotation.set(0.28, 0, 0);
+      this.armL.shoulder.rotation.set(Math.PI * 0.78 + Math.cos(t * 5.6) * 0.22, 0.14, -0.48 - Math.cos(t * 5.6) * 0.08);
+      this.armL.elbow.rotation.set(0.24, 0, 0);
       this.armL.wrist.rotation.set(0, 0, 0);
 
       // 跳ねるとき脚を軽く曲げて元気よく
@@ -800,19 +800,19 @@ export class ActionFigure {
 
       this.waist.rotation.set(-0.24 * sitBlend + sigh * 0.025, 0, 0);
       this.chest.rotation.set(-0.22 * sitBlend + sigh * 0.03, 0, 0);
-      const bScale = 1.0 + (0.5 + 0.5 * sigh) * 0.018;
+      const bScale = 1.0 + (0.5 + 0.5 * sigh) * 0.022;
       this.chest.scale.set(bScale, bScale, bScale);
 
       // 大きな丸頭をしょんぼり前へ垂れて小さく左右に揺れる
-      this.neck.rotation.set(-0.42 * sitBlend + sigh * 0.05, Math.sin(t * 0.9) * 0.12, Math.sin(t * 0.9) * 0.06);
+      this.neck.rotation.set(-0.42 * sitBlend + sigh * 0.05, Math.sin(t * 0.9) * 0.14, Math.sin(t * 0.9) * 0.07);
 
-      // 両腕は脱力して膝の横へダランと下ろす
-      this.armR.shoulder.rotation.set(0.24 * sitBlend, -0.05, -0.22);
-      this.armR.elbow.rotation.set(0.35 * sitBlend, 0, 0);
-      this.armR.wrist.rotation.set(0.15, 0, 0);
+      // 両腕は胴体の外側へ開いて床・膝の横へダランと下ろす（下向き腕なので右+Z / 左-Z で外開き）
+      this.armR.shoulder.rotation.set(0.32 * sitBlend, -0.12, 0.42 + sigh * 0.03);
+      this.armR.elbow.rotation.set(0.42 * sitBlend, 0, 0);
+      this.armR.wrist.rotation.set(0.18, 0, 0);
 
-      this.armL.shoulder.rotation.set(0.28 * sitBlend, 0.05, 0.22);
-      this.armL.elbow.rotation.set(0.32 * sitBlend, 0, 0);
+      this.armL.shoulder.rotation.set(0.36 * sitBlend, 0.12, -0.42 - sigh * 0.03);
+      this.armL.elbow.rotation.set(0.38 * sitBlend, 0, 0);
       this.armL.wrist.rotation.set(0, 0, 0);
 
       // 両脚を前へハの字に投げ出してぺたん座り
